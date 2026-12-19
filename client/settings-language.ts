@@ -1,3 +1,4 @@
+import { hostScripts } from "./host-scripts";
 import { z } from "zod";
 import { resolveModuleIds } from "./host-draft-bridge";
 
@@ -16,15 +17,7 @@ export const englishSettingsLocale = (): SettingsLocale => "en";
 
 async function discoverI18n(signal: AbortSignal): Promise<() => unknown> {
   const runtime = z.object({ __r: callable }).parse(globalThis);
-  const base = new URL(window.location.href);
-  for (const script of Array.from(document.scripts)) {
-    if (!script.src) continue;
-    const url = new URL(script.src, base);
-    if (url.origin !== base.origin) continue;
-    const response = await fetch(url.href, { signal });
-    if (!response.ok) continue;
-    const source = await response.text();
-    if (signal.aborted) throw new Error("Settings language discovery disposed");
+  for await (const source of hostScripts(signal)) {
     if (!source.includes("getI18n")) continue;
     const ids = resolveModuleIds(source, signatures);
     const module = runtime.__r(ids.reactI18n);

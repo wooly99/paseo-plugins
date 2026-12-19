@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Clipboard, Keyboard, Platform, Pressable, Text, View, type TextInput as NativeInput } from "react-native";
 import type { PluginAttachmentItem } from "@getpaseo/plugin";
 import {
@@ -9,19 +9,7 @@ import { ComposerPill, Icon, ScrollView, TextInput } from "@getpaseo/plugin/clie
 import { decodeAnnotation, encodeAnnotation, mobileQuote, QUOTE_SOURCE, type Annotation } from "../shared/quote";
 import { quoteSearch } from "../shared/quote-search";
 import type { AnnotationPreferences } from "./annotation-preferences";
-
-const zh = {
-  quote: "引用", paste: "粘贴为引用", picker: "引用一段文字", search: "粘贴要引用的内容",
-  heading: "回复这段话", notes: "草稿注释", reply: "写下你的回复…", add: "加入草稿", cancel: "取消",
-  save: "保存修改", remove: "删除注释", missing: "添加回复", expand: "展开原文", collapse: "收起原文",
-  disabled: "聊天选区已关闭，可在插件设置中开启。", failed: "无法保存，请重试。", changed: "草稿已变化，请重新打开注释。",
-};
-const en = {
-  quote: "Quote", paste: "Paste as quote", picker: "Quote text", search: "Paste a passage",
-  heading: "Reply to quote", notes: "Draft notes", reply: "Write your reply…", add: "Add to draft", cancel: "Cancel",
-  save: "Save changes", remove: "Delete note", missing: "Add reply", expand: "Show full quote", collapse: "Collapse quote",
-  disabled: "Enable chat selections in plugin settings.", failed: "Could not save. Try again.", changed: "Draft changed. Reopen the notes.",
-};
+import { createReply, en, zh, originalText, quoteCount } from "./reply";
 
 function notes(composer?: PluginComposer) {
   return (composer?.attachments ?? []).flatMap(({ sourceId, item }) =>
@@ -60,22 +48,16 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
       });
       return () => { keyboard.remove(); clearTimeout(timer); };
     }, []);
-    const [source, setSource] = useState(original);
-    const [reply, setReply] = useState(edit?.annotation.comment ?? "");
-    const [expanded, setExpanded] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
+    const [form] = useState(() => createReply(original, edit?.annotation.comment));
+    const { source, reply, expanded, busy, error } = useSyncExternalStore(form.subscribe, form.get, form.get);
     const colors = theme.colors;
     const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 15 };
     const input = { ...text, backgroundColor: colors.surface1, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12 };
     const button = { minHeight: 44, paddingHorizontal: 14, justifyContent: "center", borderRadius: 10 } as const;
-    const comment = reply.trim();
-    const disabled = busy || !source.trim() || !comment || comment === edit?.annotation.comment;
-    const long = source.length > 60 || source.split("\n").length > 3;
+    const disabled = !form.canSubmit();
+    const long = form.long();
     const save = async () => {
-      if (disabled) return;
-      setBusy(true);
-      try {
+      const added = await form.submit(async (comment, source) => {
         if (!edit) await checkChat(t);
         const [composer] = client.composers({ agentId });
         if (!composer) throw new Error(t("changed"));
@@ -94,25 +76,21 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
           const item = mobileQuote(source, comment, locale.startsWith("zh") ? "zh" : "en");
           composer.addAttachment({ sourceId: QUOTE_SOURCE, item });
         }
-        Keyboard.dismiss();
-        close();
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : t("failed"));
-        setBusy(false);
-      }
+      });
+      if (added) { Keyboard.dismiss(); close(); }
     };
 
     return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, gap: 12 }}>
       {original ? <View style={{ borderLeftWidth: 3, borderColor: colors.accent, paddingHorizontal: 12, gap: 4 }}>
         <Text style={{ ...text, color: colors.foregroundMuted }} numberOfLines={long && !expanded ? 3 : undefined}>{source}</Text>
-        {long && <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setExpanded(!expanded)}>
+        {long && <Pressable accessibilityRole="button" hitSlop={8} onPress={form.toggle}>
           <Text style={{ ...text, color: colors.accent }}>{t(expanded ? "collapse" : "expand")}</Text>
         </Pressable>}
-      </View> : <TextInput multiline autoFocus ref={firstInput} value={source} onChangeText={setSource} style={{ ...input, maxHeight: 110 }}
+      </View> : <TextInput multiline autoFocus ref={firstInput} value={source} editable={!busy} onChangeText={form.setSource} style={{ ...input, maxHeight: 110 }}
         accessibilityLabel={t("search")} placeholder={t("search")} placeholderTextColor={colors.foregroundMuted} />}
       <TextInput multiline autoFocus={!!original} ref={original ? firstInput : undefined} textAlignVertical="top" editable={!busy}
         style={{ ...input, minHeight: 88, maxHeight: 146 }} accessibilityLabel={t("reply")}
-        value={reply} onChangeText={setReply} placeholder={t("reply")} placeholderTextColor={colors.foregroundMuted} />
+        value={reply} onChangeText={form.setReply} placeholder={t("reply")} placeholderTextColor={colors.foregroundMuted} />
       {!!error && <Text accessibilityRole="alert" style={{ ...text, color: colors.statusDanger }}>{error}</Text>}
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => { Keyboard.dismiss(); cancel(); }} style={button}>
@@ -134,7 +112,7 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     const items = notes(composer);
     const { colors } = theme;
     const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 15 };
-    if (edit) return <ReplySheet {...props} edit={edit} original={edit.annotation.quote.replace(/^> ?/gm, "")} cancel={() => setEdit(undefined)} />;
+    if (edit) return <ReplySheet {...props} edit={edit} original={originalText(edit.annotation.quote)} cancel={() => setEdit(undefined)} />;
 
     return <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
       {items.map(item => {
@@ -181,10 +159,10 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     Component({ agentId, openPopover }) {
       const { locale } = useTranslation(messages);
       const [composer] = useComposers({ agentId });
+      // The native attachment row already previews the originals on a phone.
       const count = notes(composer).length;
       if (!count) return null;
-      const label = locale.startsWith("zh") ? `${count} 条注释` : `${count} ${count === 1 ? "note" : "notes"}`;
-      return <ComposerPill icon="MessageSquareQuote" label={label}
+      return <ComposerPill icon="MessageSquareQuote" label={quoteCount(count, locale)}
         onPress={() => openPopover(props => <DraftSheet {...props} agentId={agentId} />)} />;
     },
   });

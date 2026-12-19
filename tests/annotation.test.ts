@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { decodeAnnotation, encodeAnnotation } from "../client/format";
+import { decodeAnnotation, encodeAnnotation } from "../shared/quote";
 import { makeQuote, mutateQuotes, quoteAttachmentSchema, readQuotes, writeQuoteComment, type DraftHost } from "../client/host-draft-bridge";
-import { installQuoteComposer } from "../client/quote-composer";
 import { nativeHost } from "./native-host";
-import { fixtureOwner, setup, settle } from "./dom";
+import { setup } from "./dom";
 
 test("评论 codec 保留原文、空评论、多行和相同 suffix，旧引用不猜分隔", () => {
   for (const quote of ["> 原文\n\n尾句", "```ts\n  const answer = 42;\n```\n", "> 尾句\n\n尾句"]) {
@@ -88,85 +87,4 @@ test("更新最新 raw 附件保留未知字段，完整核验写入，格式不
   assert.deepEqual(draft, before);
   assert.equal(host.read(key), undefined);
   dom.window.close();
-});
-
-test("连续输入同步写最新值，旧 flush 结果不恢复已移除或发送附件，切会话可返回重试", async () => {
-  const { host, getState } = await nativeHost();
-  const { binding, input, anchor, dom } = setup();
-  let holdFlush = false;
-  const flushes: Array<() => void> = [];
-  const controlled: DraftHost = { ...host, flush: () => holdFlush ? new Promise<void>((resolve) => flushes.push(resolve)) : host.flush() };
-  const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => controlled });
-  const added = await plugin.add({ composer: input, anchor, agentId: binding.agentId, formattedText: "> 原文", preview: "原文" });
-  if (added.kind !== "committed") throw new Error("Fixture add failed");
-  const key = host.key(binding.hostId, binding.agentId);
-  holdFlush = true;
-  const first = plugin.setComment(added.ref, "一");
-  const second = plugin.setComment(added.ref, "一二三尾字");
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, "一二三尾字");
-  assert.equal(readQuotes(host.read(key)).length, 1);
-  flushes[1]();
-  await second;
-  getState().clearDraftInput({ draftKey: key, lifecycle: "sent" });
-  flushes[0]();
-  await first;
-  assert.equal(readQuotes(host.read(key)).length, 0);
-  assert.equal((await plugin.setComment(added.ref, "迟到输入")).kind, "not-written");
-  assert.equal(readQuotes(host.read(key)).length, 0);
-  holdFlush = false;
-  const next = await plugin.add({ composer: input, anchor, agentId: binding.agentId, formattedText: "> 第二段", preview: "第二段" });
-  if (next.kind !== "committed") throw new Error("Fixture second add failed");
-  const tab = dom.window.document.querySelector('[aria-selected="true"]');
-  tab?.setAttribute("data-testid", "workspace-tab-agent_agent-two");
-  assert.equal((await plugin.setComment(next.ref, "切会话时未保存的尾字")).kind, "not-written");
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, undefined);
-  assert.equal(host.read(host.key(binding.hostId, "agent-two")), undefined);
-  tab?.setAttribute("data-testid", "workspace-tab-agent_agent-one");
-  assert.equal((await plugin.setComment(next.ref, "返回原会话重试")).kind, "committed");
-  await mutateQuotes({ host, binding, change: { kind: "remove", id: next.ref.id } });
-  assert.equal((await plugin.setComment(next.ref, "删除后的迟到输入")).kind, "not-written");
-  assert.equal(readQuotes(host.read(key)).length, 0);
-  plugin.dispose();
-  await host.flush();
-  dom.window.close();
-});
-
-test("compact summary opens staged editing with editable host, IME and Escape discarding the buffer", async () => {
-  const { host, resolveKeyboardFocusScope } = await nativeHost();
-  const { binding, input, anchor, wrapper, dom } = setup();
-  const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => host });
-  await plugin.add({ composer: input, anchor, agentId: binding.agentId, formattedText: "> 原文", preview: "原文" });
-  const chip = wrapper.querySelector("[data-paseo-quote-chip]")?.shadowRoot?.querySelector("button");
-  chip?.click();
-  const summary = dom.window.document.querySelector("[data-paseo-quote-preview]");
-  assert.equal(summary?.querySelector("textarea"), null);
-  const edit = summary?.shadowRoot?.querySelector<HTMLButtonElement>(".edit");
-  edit?.click();
-  const editor = dom.window.document.querySelector("[data-paseo-quote-editor]");
-  const field = editor?.querySelector("textarea");
-  if (!field) throw new Error("Missing comment field");
-  const scopes: unknown[] = [];
-  dom.window.addEventListener("keydown", (event) => scopes.push(resolveKeyboardFocusScope({ target: event.target, commandCenterOpen: false })), true);
-  field.value = "修改评论\n第二行";
-  field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  field.dispatchEvent(new dom.window.CompositionEvent("compositionstart", { bubbles: true }));
-  for (const key of ["Enter", "Escape"]) {
-    const event = new dom.window.KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true });
-    field.dispatchEvent(event); assert.equal(event.defaultPrevented, false); assert.equal(editor?.isConnected, true);
-  }
-  field.value += "，输入法尾字";
-  field.dispatchEvent(new dom.window.CompositionEvent("compositionend", { bubbles: true }));
-  field.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-  assert.deepEqual(scopes, ["editable", "editable", "editable"]);
-  await settle();
-  assert.equal(editor?.isConnected, false);
-  chip?.click();
-  if (!dom.window.document.querySelector("[data-paseo-quote-preview]")) chip?.click();
-  const reopened = dom.window.document.querySelector("[data-paseo-quote-preview]");
-  assert.equal(reopened?.shadowRoot?.querySelector(".comment")?.textContent, "");
-  const quotes = readQuotes(host.read(host.key(binding.hostId, binding.agentId)));
-  assert.equal(quotes.length, 1);
-  assert.equal(quotes[0].item.subtitle, undefined);
-  assert.equal(quotes[0].item.text, "> 原文");
-  plugin.dispose(); await host.flush(); dom.window.close();
 });

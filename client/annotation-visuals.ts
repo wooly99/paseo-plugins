@@ -15,7 +15,10 @@ export function annotationPalette(element: HTMLElement, anchor: HTMLElement, sur
   if (background && background[3] > 0.95 && candidate && !hasTextContrast(candidate, background)) {
     foreground = neutral(background) === white ? "white" : "black";
   }
+  const dark = background && neutral(background) === white;
   const values = {
+    "--quote-accent": dark ? "#7cd6a7" : "#20754e",
+    "--quote-on-accent": dark ? "#103321" : "white",
     "--quote-font": input.fontFamily,
     "--quote-fg": foreground,
     "--quote-muted": `color-mix(in srgb, ${foreground} 72%, transparent)`,

@@ -1,53 +1,21 @@
 # Codex Style Annotations
 
-Attach selected text from chats, files, or Markdown previews to a Paseo conversation with a comment. Open the draft capsule to review your selections before sending.
+Reply to several passages in one Paseo message. Each quote stays with its own reply. Use the main composer for instructions that apply to all of them.
 
-## Add context without retyping it
+## Quote a passage
 
-1. Select the passage or code you want the agent to use.
-2. Choose **Add to chat**. The annotation appears in the native draft immediately.
-3. Write a comment, then send the draft through Paseo's normal message controls. Closing an empty or whitespace-only comment removes the annotation, including after you erase everything you typed.
+On desktop, select text in chat, a text file or a Markdown preview. Click **Quote**, write a reply and choose **Add to draft**. For files, the button names the receiving chat. The composer shows up to two pairs directly and groups longer lists behind a count. Click a filename to reopen the source. Editor quotes include the original line range, which can shift after edits.
 
-For workspace selections, the toolbar shows **Add to {chat}** and defaults to the most recently focused conversation in the same workspace. Use the arrow to choose another chat. The receiving composer does not need to be open. Adding an annotation does not send a message.
+On a phone, copy a chat passage, tap **Paste as quote**, enter a reply and add it to the draft. Tap the quote count to edit or remove entries. Use Paseo’s normal send control when ready.
 
-| Source | Example |
-| --- | --- |
-| Chat | Comment on a specific sentence in an agent's reply. |
-| File editor | Select a function and describe the change you want. |
-| Markdown preview | Select a rendered paragraph and ask for a rewrite. |
+## Ask in side chat
 
-## Work with draft and sent annotations
+For a desktop chat selection, **Ask in side chat** sends the question immediately to a separate Agent tab, preferably on the right. It leaves the main draft intact. Each main conversation reuses its open side chat. Close that tab to start a new discussion next time. The action is hidden inside side chats.
 
-Preview the draft capsule to read its entries, edit a comment, or remove an annotation. Saving an empty or whitespace-only comment removes the annotation. Canceling an edit keeps the saved annotation. Return to the source while its position is still available. Saved text remains readable after the source location is lost, and draft annotations remain editable.
+## Setup and data
 
-Open a sent capsule to read or copy the complete text, including the comment. Sent annotations are read only. The capsule supports Paseo 0.22's compact attachments and leaves ordinary files and images in place.
+Enable the plugin on the host and allow it on each device. Disable the older quote plugin if present. Desktop requires Paseo 0.11.4 or later. Side chats require the workspace layout API. The phone flow was tested on Android with Paseo 0.22.0. iOS is untested. No additional accounts, tokens or external tools are needed.
 
-On Paseo 0.19.0 or later, **Ask in side pane** opens a child agent's native chat in the right workspace pane. Further questions reuse that pane. The child agent uses the parent's provider, model, mode, and thinking level. It receives the selection, the source message when available, and up to eight recent main-chat turns.
+The plugin reads selections, chats in the workspace, drafts, sent attachments and source preferences. The host stores separate settings for chat, files and Markdown. Mobile shows the shared chat setting. The plugin reads the clipboard on explicit paste. The attachment picker sends search input to the host for preview.
 
-## Mobile preview
-
-In the Paseo 0.22.0 app, allow the plugin on this device. Select text in a chat, tap **Copy**, then tap **Paste as quote** above the composer. Write a reply and tap **Add to draft**. Repeat to add more pairs. Tap the note count to edit replies or remove notes. Each quote travels with its own reply when you send the draft, along with any text in the composer. Only the shared **Chat selections** switch appears on phones.
-
-## Settings and requirements
-
-Paseo 0.11.4 or later with native plugin Settings support is required. Disable the original `quote` plugin before enabling this plugin. Existing `quote` annotations remain readable, and editing preserves their identity. The runtime ID remains `quote-notes`. No additional account or token is required.
-
-On desktop, open **Settings > Plugins > Codex Style Annotations > Annotation types** to choose capture sources. Chat, files and read-only code, and Markdown previews have separate switches, all enabled by default. These host settings affect new annotations. Saved annotations and chat side questions remain available. Read failures and save conflicts are visible and preserve saved values.
-
-Settings, the selection toolbar, and the side-question editor follow Paseo's English or Chinese language setting. Other languages use English. Some annotation popovers still use Chinese labels, including the comment edit card and annotation summaries.
-
-## Source and navigation limits
-
-File capture keeps one continuous range, its path, lines, and a document fingerprint. Exact highlighting requires matching content, including unsaved edits. Markdown capture keeps rendered text and a path without inferred source lines.
-
-Very long locator metadata can be refused. Browser-page capture and side questions from workspace selections are not supported.
-
-Resolve unconfirmed saves or deletions before reloading or disabling the plugin. Retry text lives only in memory. Closing the edit card does not undo an operation already attempted.
-
-## Data access and compatibility
-
-The plugin runs as trusted code. It reads selections and source context, same-workspace agents and drafts, sent attachments, settings, and recent conversation text for desktop side questions. On phones, the plugin reads the clipboard only when you tap **Paste as quote**. The **Attach Quote** picker sends typed or pasted text to the connected host for preview. Annotations use Paseo's native draft store. Sending a draft or side question sends that content through the configured agent provider. Copy controls write to the clipboard. Desktop selection capture does not read the clipboard.
-
-Desktop adapters inspect app interfaces and fetch Paseo's own JavaScript bundles from the same origin. App updates can require compatibility updates. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting annotations.
-
-Isolated browser checks with the Windows Paseo 0.22.0 renderer cover workspace capture, comment colors on dark and light backgrounds, sent annotations, and the right workspace pane. The mobile preview was tested on an Android emulator. iOS remains untested.
+Paseo sends your messages to the configured model provider. A new side chat receives the question, selected passage and a limited excerpt of the main thread. Further questions use the side chat’s history. Desktop integration reads same-origin Paseo scripts to identify native components. Host updates may affect compatibility.

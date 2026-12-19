@@ -1,7 +1,7 @@
 {
   "name": "@wooly99/paseo-quote-notes",
   "version": "0.3.0",
-  "description": "Add selected chat text, code, or Markdown previews to a Paseo conversation with comments.",
+  "description": "Reply to individual quotes in Paseo drafts and open a reusable side chat on desktop.",
   "keywords": [
     "chat",
     "paseo",

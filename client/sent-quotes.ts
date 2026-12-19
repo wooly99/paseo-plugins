@@ -2,6 +2,9 @@ import { z } from "zod";
 import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
 import { discoverSentNative, type SentNative } from "./sent-native";
 import { quotePluginIdSchema } from "./quote-identity";
+import { decodeExternal, type ExternalOrigin } from "./external-origin";
+import type { SettingsLanguage } from "./settings-language";
+import { quoteCount } from "./reply";
 import { mobileIdentifiers } from "../shared/quote";
 import type { InstallationOwner } from "./host-draft-bridge";
 
@@ -25,7 +28,7 @@ function isFiber(value: unknown): value is Fiber {
     ["child", "sibling", "return", "stateNode", "elementType", "memoizedProps", "memoizedState"].every((key) => key in value) && fiberSchema.safeParse(value).success;
 }
 type Root = { current: unknown };
-type Quote = Readonly<{ id: string; title: string; text: string }>;
+type Quote = Readonly<{ id: string; title: string; text: string; url?: string }>;
 type SentRowIdentity = Readonly<{ kind: "provisional"; localId: string }> | Readonly<{ kind: "canonical"; messageId: string }>;
 type SentRow = Readonly<{ serverId: string; agentId: string; row: HTMLElement; localId: string; identity: SentRowIdentity; pending: boolean; native: HTMLElement; slot: HTMLElement; labelText: HTMLElement;
   quotes: readonly Quote[]; frames: readonly HTMLElement[]; rootOnly: boolean; content: string; root: Root; current: unknown }>;
@@ -39,10 +42,17 @@ button{font:inherit;color:inherit;cursor:pointer}.chip{height:29px;display:inlin
 button:hover{background:var(--quote-hover)}button:focus-visible{outline:2px solid var(--quote-muted);outline-offset:2px}
 .panel{position:fixed;z-index:2147482999;border:1px solid var(--quote-border);border-radius:12px;background:var(--quote-bg);box-shadow:0 12px 36px #0004;overflow:auto;overscroll-behavior:contain;user-select:text;-webkit-user-select:text}
 .panel[hidden]{display:none}header{padding:10px 12px;font-weight:600}.entry{padding:11px 12px;border-top:1px solid var(--quote-border)}
-.entry-head{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--quote-muted)}.entry-head>span{min-width:0;overflow-wrap:anywhere}.copy{flex-shrink:0;white-space:nowrap;border:0;border-radius:5px;background:transparent;padding:3px 6px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0;user-select:text;-webkit-user-select:text}
+.entry-head{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--quote-muted)}.entry-head>span,.file{min-width:0;overflow-wrap:anywhere}.file{background:none;border:0;color:var(--quote-accent);padding:0;text-align:left;text-decoration:underline}.copy{flex-shrink:0;white-space:nowrap;border:0;border-radius:5px;background:transparent;padding:3px 6px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0;user-select:text;-webkit-user-select:text}
 `;
 
-export function installSentQuotes(options: { owner: InstallationOwner; discover?: (signal: AbortSignal) => Promise<SentNative> }): () => void {
+export function installSentQuotes(options: {
+  owner: InstallationOwner;
+  discover?: (signal: AbortSignal) => Promise<SentNative>;
+  openFile?: (origin: ExternalOrigin) => void;
+  language?: SettingsLanguage;
+}): () => void {
+  const locale = () => options.language?.getSnapshot() ?? "zh";
+  const title = (pending: boolean) => locale() === "zh" ? (pending ? "引用" : "已发送的引用") : (pending ? "Quotes" : "Sent quotes");
   if (typeof document === "undefined" || typeof window === "undefined") return () => {};
   const doc = document, view = window;
   const lifetime = new AbortController();
@@ -121,6 +131,9 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
   function readRow(native: HTMLElement, commits?: Map<Root, Committed | undefined>): SentRow | undefined {
     const components = capability;
     if (!components) return;
+    // Only native labels containing one of our identifiers can pass the checks below.
+    const label = native.textContent ?? "";
+    if (!label.includes("quote-") && !label.includes(mobileIdentifiers.zh) && !label.includes(mobileIdentifiers.en)) return;
     const slot = native.parentElement;
     const row = slot?.matches("[data-message-id]") ? slot : slot?.parentElement;
     if (relinquished.has(native) || !slot || !row?.matches("[data-message-id]") || row.querySelectorAll(NATIVE).length !== 1 || !visible(native, slot)) return;
@@ -226,8 +239,8 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
         .every((control) => line?.contains(control));
     if (root.current !== current) return;
     return { serverId: props.serverId, agentId: props.agentId, row, localId, identity, pending: props.isPending, native, slot, root, current, labelText,
-      quotes: quotes.map(({ id, title, text }) => ({ id, title, text })), frames: hidden, rootOnly,
-      content: JSON.stringify([props.serverId, props.agentId, props.message, props.images, props.attachments, rootOnly]) };
+      quotes: quotes.map(({ id, title, text, url }) => ({ id, title, text, url })), frames: hidden, rootOnly,
+      content: JSON.stringify([locale(), props.serverId, props.agentId, props.message, props.images, props.attachments, rootOnly]) };
   }
   function sameRow(a: SentRow, b: SentRow): boolean {
     const compatible = a.identity.kind === "provisional"
@@ -277,22 +290,34 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
     popup.setAttribute("contenteditable", "true"); popup.setAttribute("aria-readonly", "true");
     Object.assign(popup.style, { position: "fixed", top: "0", left: "0", width: "0", height: "0", zIndex: "2147482999" });
     const popupShadow = popup.attachShadow({ mode: "open" });
-    popupShadow.innerHTML = `<style>${CSS}</style><div class="panel" contenteditable="false" role="region" aria-label="已发送的注释" hidden><header>注释</header></div>`;
+    popupShadow.innerHTML = `<style>${CSS}</style><div class="panel" contenteditable="false" role="region" hidden><header>${title(row.pending)}</header></div>`;
     const panel = popupShadow.querySelector<HTMLDivElement>(".panel")!; panel.tabIndex = -1;
-    panel.setAttribute("aria-label", row.pending ? "注释" : "已发送的注释");
-    button.querySelector("span")!.textContent = `${row.quotes.length} 条注释`;
+    panel.setAttribute("aria-label", title(row.pending));
+    button.querySelector("span")!.textContent = quoteCount(row.quotes.length, locale());
+    const zh = locale() === "zh";
     for (const [index, quote] of row.quotes.entries()) {
       const entry = doc.createElement("section"); entry.className = "entry";
       const head = doc.createElement("div"); head.className = "entry-head";
-      const title = doc.createElement("span"); title.textContent = `${index + 1}. ${quote.title}`;
-      const copy = doc.createElement("button"); copy.className = "copy"; copy.type = "button"; copy.textContent = "复制全文";
+      const file = quote.url && options.openFile ? decodeExternal({ ...quote, url: quote.url }) : undefined;
+      const label = file && file.origin.workspace.serverId === options.owner.hostId ? doc.createElement("button") : doc.createElement("span");
+      label.textContent = `${index + 1}. ${file ? quote.title : zh ? "聊天" : "Chat"}`;
+      if (file && label.tagName === "BUTTON") {
+        label.className = "file";
+        label.title = file.origin.file.requestedPath;
+        label.onclick = () => {
+          if (!valid(decoration)) return;
+          try { options.openFile!(file.origin); decoration.close(); }
+          catch { label.title = zh ? "无法打开文件" : "Could not open file"; }
+        };
+      }
+      const copy = doc.createElement("button"); copy.className = "copy"; copy.type = "button"; copy.textContent = zh ? "复制全文" : "Copy";
       copy.addEventListener("click", () => {
         if (!valid(decoration)) return;
-        if (!view.navigator.clipboard) { copy.textContent = "请选择全文复制"; return; }
-        void view.navigator.clipboard.writeText(quote.text).then(() => { if (!disposed && element.isConnected) copy.textContent = "已复制"; }).catch(() => { if (element.isConnected) copy.textContent = "复制失败"; });
+        if (!view.navigator.clipboard) { copy.textContent = zh ? "请选择全文复制" : "Select text to copy"; return; }
+        void view.navigator.clipboard.writeText(quote.text).then(() => { if (!disposed && element.isConnected) copy.textContent = zh ? "已复制" : "Copied"; }).catch(() => { if (element.isConnected) copy.textContent = zh ? "复制失败" : "Copy failed"; });
       });
-      const text = doc.createElement("pre"); text.textContent = quote.text;
-      head.append(title, copy); entry.append(head, text); panel.append(entry);
+      const text = doc.createElement("pre"); text.textContent = file?.text ?? quote.text;
+      head.append(label, copy); entry.append(head, text); panel.append(entry);
     }
     const decoration: Decoration = { row, element, popup, button, panel, expanded: false, overrides: [], close() {
       decoration.expanded = false; panel.hidden = true; button.setAttribute("aria-expanded", "false");
@@ -350,7 +375,9 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
       } else {
         decoration.row = row;
         decoration.element.setAttribute("aria-busy", String(row.pending));
-        decoration.panel.setAttribute("aria-label", row.pending ? "注释" : "已发送的注释");
+        decoration.panel.setAttribute("aria-label", title(row.pending));
+        const header = decoration.panel.querySelector("header")!;
+        if (header.textContent !== title(row.pending)) header.textContent = title(row.pending);
         annotationPalette(decoration.element, row.labelText, row.slot); annotationPalette(decoration.popup, row.labelText, row.slot);
       }
       place(decoration); active.add(native);
@@ -361,9 +388,16 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
     if (disposed || scheduled) return;
     scheduled = true; queueMicrotask(reconcile);
   }
-  const owned = (node: Node) => isElement(node) && (node.hasAttribute(OWNED) || !!node.closest(`[${OWNED}]`));
+  const containsMessage = (node: Node) => isElement(node) && (node.matches(NATIVE) || !!node.querySelector(NATIVE));
   const observer = new view.MutationObserver((changes) => {
-    if (changes.some((change) => !owned(change.target) && !(change.type === "childList" && [...change.addedNodes, ...change.removedNodes].every(owned)))) schedule();
+    // Streaming assistant text and composer updates don't change sent quote rows.
+    if (changes.some(change => {
+      const target = change.target;
+      if (!isElement(target) || target.closest(`[${OWNED}]`)) return false;
+      if (target.closest(NATIVE)) return true;
+      if (change.type === "attributes") return containsMessage(target);
+      return [...change.addedNodes, ...change.removedNodes].some(containsMessage);
+    })) schedule();
   });
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true,
     attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-busy", "data-message-id", "data-history-row-id", "data-testid", HIDDEN] });
@@ -374,11 +408,16 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
   doc.addEventListener("visibilitychange", onVisible);
   view.addEventListener("resize", onViewport);
   view.addEventListener("scroll", onViewport, true);
-  const timer = view.setInterval(onVisible, 1_000);
+  const stopLanguage = options.language?.subscribe(schedule);
+  // Pending and open rows can change React props without a DOM update.
+  // A closed capsule also checks its identity before opening.
+  const timer = view.setInterval(() => {
+    for (const d of decorations.values()) if (d.expanded || d.row.pending) { onVisible(); break; }
+  }, 1_000);
   void (options.discover ?? discoverSentNative)(lifetime.signal).then((native) => { if (!disposed) { capability = native; schedule(); } }).catch(() => { if (!disposed) console.warn("引用插件无法确认原生消息组件，已保留原生附件。"); });
   return () => {
     if (disposed) return;
-    disposed = true; lifetime.abort(); observer.disconnect(); view.clearInterval(timer);
+    disposed = true; lifetime.abort(); observer.disconnect(); view.clearInterval(timer); stopLanguage?.();
     doc.removeEventListener("pointerdown", onOutside, true); doc.removeEventListener("visibilitychange", onVisible);
     view.removeEventListener("resize", onViewport); view.removeEventListener("scroll", onViewport, true);
     for (const decoration of decorations.values()) remove(decoration);

@@ -1,7 +1,7 @@
+import { hostScripts } from "./host-scripts";
 import { z } from "zod";
-import { decodeAnnotation, encodeAnnotation } from "./format";
 import { QUOTE_PLUGIN_ID, quotePluginIdSchema } from "./quote-identity";
-import { QUOTE_SOURCE } from "../shared/quote";
+import { decodeAnnotation, encodeAnnotation, QUOTE_SOURCE } from "../shared/quote";
 
 const callable = z.custom<(...args: unknown[]) => unknown>((value) => typeof value === "function");
 export const installationOwnerSchema = z.object({ hostId: z.string().min(1).brand<"HostId">() }).readonly();
@@ -45,6 +45,7 @@ const agentMap = z.custom<ReadonlyMap<unknown, unknown>>((value) => value instan
 const directorySchema = z.object({ agents: agentMap, agentDetails: agentMap });
 export interface ComposerBinding {
   readonly hostId: string;
+  readonly compactAgent?: () => string | undefined;
   readonly workspacePath: string;
   readonly agentId: string;
   readonly pane: HTMLElement;
@@ -66,14 +67,13 @@ export interface StoreBinding {
 export type DraftBinding = ComposerBinding | StoreBinding;
 export function isStoreBinding(binding: DraftBinding): binding is StoreBinding { return "kind" in binding && binding.kind === "store"; }
 export function bindingElement(binding: DraftBinding): HTMLElement { return isStoreBinding(binding) ? binding.anchor : binding.input; }
-export function bindingCard(binding: DraftBinding): HTMLElement | null { return isStoreBinding(binding) ? null : binding.card; }
 export interface QuoteRef {
   readonly id: QuoteId;
   readonly binding: DraftBinding;
 }
 export type WriteOutcome =
   | { kind: "committed" }
-  | { kind: "not-written"; reason: string; fallback: boolean }
+  | { kind: "not-written"; reason: string }
   | { kind: "uncertain"; reason: string };
 export interface DraftHost {
   key(hostId: string, agentId: string): string;
@@ -137,7 +137,7 @@ export function composerCard(input: HTMLTextAreaElement): HTMLElement | null {
   }
   return null;
 }
-export function bindComposer(input: unknown, anchor: unknown, agentId: string): ComposerBinding | null {
+export function bindComposer(input: unknown, anchor: unknown, agentId: string, compactAgent?: ComposerBinding["compactAgent"]): ComposerBinding | null {
   if (!(input instanceof HTMLTextAreaElement) || !(anchor instanceof HTMLElement)) return null;
   const pane = input.closest(PANE);
   const root = input.closest('[data-testid="message-input-root"]');
@@ -146,7 +146,7 @@ export function bindComposer(input: unknown, anchor: unknown, agentId: string): 
   if (!(pane instanceof HTMLElement) || !(wrapper instanceof HTMLElement) || !hostId) return null;
   const transcript = anchor.closest('[data-testid="agent-chat-scroll"]');
   if (!(transcript instanceof HTMLElement)) return null;
-  const binding = { hostId, workspacePath: window.location.pathname, agentId, pane, anchor: transcript, input, wrapper, card: composerCard(input) };
+  const binding = { hostId, workspacePath: window.location.pathname, agentId, pane, anchor: transcript, input, wrapper, card: composerCard(input), compactAgent };
   return bindingStatus(binding) !== "scope-changed" ? binding : null;
 }
 export function bindingStatus(binding: DraftBinding): "ready" | "locked" | "scope-changed" {
@@ -158,8 +158,9 @@ export function bindingStatus(binding: DraftBinding): "ready" | "locked" | "scop
   if (!input.isConnected || !anchor.isConnected || !pane.isConnected || !wrapper.contains(input)
     || !visible(input) || input.closest(PANE) !== pane || anchor.closest(PANE) !== pane
     || currentHostId(window.location.href) !== hostId || window.location.pathname !== binding.workspacePath || !(transcript instanceof HTMLElement)
-    || nearestUnique(transcript, INPUT) !== input
-    || nearestUnique(transcript, TAB)?.getAttribute("data-testid") !== `${TAB_PREFIX}${agentId}`) return "scope-changed";
+    || nearestUnique(transcript, INPUT) !== input) return "scope-changed";
+  const selected = nearestUnique(transcript, TAB)?.getAttribute("data-testid")?.slice(TAB_PREFIX.length);
+  if ((selected ?? binding.compactAgent?.()) !== agentId) return "scope-changed";
   if (input.disabled || input.readOnly || wrapper.closest('[aria-busy="true"]')
     || window.getComputedStyle(wrapper).pointerEvents === "none") return "locked";
   return "ready";
@@ -178,11 +179,11 @@ export async function mutateQuotes(options: {
   let next: DraftInput;
   let matches: (value: unknown) => boolean;
   try {
-    if (!valid()) return { kind: "not-written", reason: "输入框已锁定或会话已切换。", fallback: false };
+    if (!valid()) return { kind: "not-written", reason: "输入框已锁定或会话已切换。" };
     key = host.key(binding.hostId, binding.agentId);
-    if (isStoreBinding(binding) && key !== binding.draftKey) return { kind: "not-written", reason: "接收对话身份已变化。", fallback: false };
+    if (isStoreBinding(binding) && key !== binding.draftKey) return { kind: "not-written", reason: "接收对话身份已变化。" };
     await host.hydrate(key);
-    if (!valid()) return { kind: "not-written", reason: "输入框已锁定或会话已切换。", fallback: false };
+    if (!valid()) return { kind: "not-written", reason: "输入框已锁定或会话已切换。" };
     const previous = host.read(key);
     const current = previous ?? { text: isStoreBinding(binding) ? "" : binding.input.value, attachments: [] };
     if (change.kind === "add") host.validateAttachment(change.attachment);
@@ -199,9 +200,9 @@ export async function mutateQuotes(options: {
       ? [...current.attachments, change.attachment]
       : current.attachments.filter((value) => !matches(value));
     next = { ...current, attachments };
-    if (!valid()) return { kind: "not-written", reason: "会话已切换，注释未写入。", fallback: false };
+    if (!valid()) return { kind: "not-written", reason: "会话已切换，注释未写入。" };
   } catch (cause) {
-    return { kind: "not-written", reason: reason(cause), fallback: !isStoreBinding(binding) };
+    return { kind: "not-written", reason: reason(cause) };
   }
   try {
     host.save(key, next);
@@ -233,28 +234,28 @@ export function writeQuoteComment(options: {
   let next: DraftInput;
   try {
     if (!(options.isCurrent?.() ?? true) || bindingStatus(binding) !== "ready" || !host.hasAgent(binding.hostId, binding.agentId)) {
-      return { kind: "not-written", reason: "会话已切换或输入框已锁定，评论尚未保存。返回原会话后可重试。", fallback: false };
+      return { kind: "not-written", reason: "会话已切换或输入框已锁定，评论尚未保存。返回原会话后可重试。" };
     }
     key = host.key(binding.hostId, binding.agentId);
-    if (isStoreBinding(binding) && key !== binding.draftKey) return { kind: "not-written", reason: "接收对话身份已变化。", fallback: false };
+    if (isStoreBinding(binding) && key !== binding.draftKey) return { kind: "not-written", reason: "接收对话身份已变化。" };
     const current = host.read(key);
     const index = current?.attachments.findIndex((value) => {
       const parsed = quoteAttachmentSchema.safeParse(value);
       return parsed.success && parsed.data.item.id === id;
     }) ?? -1;
-    if (!current || index < 0) return { kind: "not-written", reason: "引用已移除或发送，评论未写入。", fallback: false };
+    if (!current || index < 0) return { kind: "not-written", reason: "引用已移除或发送，评论未写入。" };
     const attachment = quoteAttachmentSchema.parse(current.attachments[index]);
     const decoded = decodeAnnotation(attachment.item);
-    if (decoded.kind === "invalid") return { kind: "not-written", reason: decoded.reason, fallback: false };
+    if (decoded.kind === "invalid") return { kind: "not-written", reason: decoded.reason };
     const { subtitle: previousComment, ...item } = attachment.item;
     const updated = { ...attachment, item: { ...item, ...encodeAnnotation({ quote: decoded.annotation.quote, comment }) } };
     host.validateAttachment(updated);
     const attachments = [...current.attachments];
     attachments[index] = updated;
     next = { ...current, attachments };
-    if (!(options.isCurrent?.() ?? true) || bindingStatus(binding) !== "ready") return { kind: "not-written", reason: "接收对话已切换，评论未保存。", fallback: false };
+    if (!(options.isCurrent?.() ?? true) || bindingStatus(binding) !== "ready") return { kind: "not-written", reason: "接收对话已切换，评论未保存。" };
   } catch (cause) {
-    return { kind: "not-written", reason: reason(cause), fallback: false };
+    return { kind: "not-written", reason: reason(cause) };
   }
   try {
     host.save(key, next);
@@ -276,17 +277,19 @@ function sameContent(left: unknown, right: unknown): boolean {
 
 export function reason(cause: unknown): string { return cause instanceof Error ? cause.message : String(cause); }
 
-export function resolveModuleIds(source: string, signatures: Record<string, readonly string[]>): Record<string, number> {
+export function resolveModuleIds(source: string, signatures: Record<string, readonly string[]>, optional: string[] = []): Record<string, number> {
   const chunks = source.split(/(?=__d\(function\()/);
   const result: Record<string, number> = {};
   for (const [name, exports] of Object.entries(signatures)) {
+    const patterns = exports.map(entry => new RegExp(`(?:Object\\.defineProperty\\([^,]+,["']${entry}["']|\\.${entry}\\s*=)`));
     const matching = chunks.flatMap((chunk) => {
-      if (!chunk.startsWith("__d(function(")) return [];
-      if (!exports.every((entry) => new RegExp(`(?:Object\\.defineProperty\\([^,]+,["']${entry}["']|\\.${entry}\\s*=)`).test(chunk))) return [];
+      if (!chunk.startsWith("__d(function(") || !chunk.includes(exports[0])) return [];
+      if (!patterns.every(pattern => pattern.test(chunk))) return [];
       const match = chunk.match(/\},(\d+),\[[\d,]*\]\);/);
       return match ? [Number(match[1])] : [];
     });
-    if (matching.length !== 1) throw new Error(`当前 Paseo 的 ${name} 契约不明确，使用普通引用。`);
+    if (matching.length !== 1 && optional.includes(name)) continue;
+    if (matching.length !== 1) throw new Error(`当前 Paseo 的 ${name} 契约不明确。`);
     result[name] = matching[0];
   }
   return result;
@@ -301,7 +304,7 @@ export const MODULE_SIGNATURES = {
 const parseResultSchema = z.discriminatedUnion("success", [z.object({ success: z.literal(true), data: z.unknown() }), z.object({ success: z.literal(false) })]);
 function hostParse(contract: z.infer<typeof schema>, value: unknown): unknown {
   const result = parseResultSchema.parse(contract.safeParse(value));
-  if (!result.success) throw new Error("Paseo 草稿格式已变化，使用普通引用。");
+  if (!result.success) throw new Error("Paseo 草稿格式已变化。");
   return result.data;
 }
 
@@ -316,7 +319,7 @@ export function createDraftHost(requireModule: (id: number) => unknown, ids: Rec
     const parsed = quoteAttachmentSchema.parse(hostParse(resource.PluginResourceComposerAttachmentSchema, attachment));
     if (parsed.item.url !== attachment.item.url || parsed.item.id !== attachment.item.id || parsed.item.subtitle !== attachment.item.subtitle) throw new Error("Paseo 无法完整保留评论，引用未修改。");
     const converted = z.object({ type: z.literal("text"), mimeType: z.literal("text/plain"), text: z.string() }).parse(resource.pluginResourceAttachmentToAgentAttachment(parsed));
-    if (converted.text !== attachment.item.text) throw new Error("Paseo 无法完整保留引用，使用普通引用。");
+    if (converted.text !== attachment.item.text) throw new Error("Paseo 无法完整保留引用。");
     const canonical = readQuotes(inputSchema.parse(hostParse(drafts.CanonicalDraftInputSchema, { text: "", attachments: [attachment] })))[0];
     if (!canonical || canonical.item.url !== attachment.item.url || canonical.item.id !== attachment.item.id || canonical.item.text !== attachment.item.text || canonical.item.subtitle !== attachment.item.subtitle) {
       throw new Error("Paseo 草稿无法完整保留引用和评论，引用未修改。");
@@ -353,37 +356,20 @@ export function createDraftHost(requireModule: (id: number) => unknown, ids: Rec
 
 export async function discoverDraftHost(signal: AbortSignal): Promise<DraftHost> {
   const runtime = z.object({ __r: callable }).parse(globalThis);
-  const base = new URL(window.location.href);
-  const urls = Array.from(document.scripts).flatMap((script) => {
-    if (!script.src) return [];
-    const url = new URL(script.src, base);
-    return url.protocol === base.protocol && url.host === base.host ? [url.href] : [];
-  });
-  for (const url of urls) {
-    const response = await fetch(url, { signal });
-    if (!response.ok) continue;
-    const source = await response.text();
-    if (signal.aborted) throw new Error("引用插件已关闭。");
+  for await (const source of hostScripts(signal)) {
     if (!source.includes("flushDraftPersistStorage")) continue;
     const ids = resolveModuleIds(source, MODULE_SIGNATURES);
     return createDraftHost((id) => runtime.__r(id), ids);
   }
-  throw new Error("未找到 Paseo 草稿接口，使用普通引用。");
+  throw new Error("未找到 Paseo 草稿接口。");
 }
 
 export async function discoverInstallationOwner(input: { client: { readonly paseo: unknown }; signal: AbortSignal }): Promise<InstallationOwner> {
   const { client, signal } = input;
   const paseo = z.custom<object>((value) => value !== null && (typeof value === "object" || typeof value === "function")).parse(client.paseo);
   if (signal.aborted) throw new Error("注释插件已关闭。");
-  const requireModule = callable.parse(Reflect.get(globalThis, "__r")), base = new URL(window.location.href);
-  for (const script of document.scripts) {
-    if (!script.src) continue;
-    const url = new URL(script.src, base);
-    if (url.host !== base.host || url.protocol !== base.protocol) continue;
-    const response = await fetch(url, { signal });
-    if (!response.ok) continue;
-    const source = await response.text();
-    if (signal.aborted) throw new Error("注释插件已关闭。");
+  const requireModule = callable.parse(Reflect.get(globalThis, "__r"));
+  for await (const source of hostScripts(signal)) {
     if (!source.includes("pluginRegistry")) continue;
     const ids = resolveModuleIds(source, { registry: ["pluginRegistry", "useInstalledPlugins"] });
     const registry = z.object({ pluginRegistry: z.preprocess((value) => properties(value, ["getSnapshot", "subscribe"]), z.object({ getSnapshot: callable, subscribe: callable })) }).parse(requireModule(ids.registry)).pluginRegistry;

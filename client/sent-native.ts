@@ -1,3 +1,4 @@
+import { hostScripts } from "./host-scripts";
 import { z } from "zod";
 import { resolveModuleIds } from "./host-draft-bridge";
 
@@ -38,15 +39,7 @@ export function inspectSentNative(message: unknown, attachment: unknown): SentNa
 
 export async function discoverSentNative(signal: AbortSignal): Promise<SentNative> {
   const requireModule = callable.parse(Reflect.get(globalThis, "__r"));
-  const base = new URL(window.location.href);
-  for (const script of document.scripts) {
-    if (!script.src) continue;
-    const url = new URL(script.src, base);
-    if (url.protocol !== base.protocol || url.host !== base.host) continue;
-    const response = await fetch(url.href, { signal });
-    if (!response.ok) continue;
-    const source = await response.text();
-    if (signal.aborted) throw new Error("引用插件已关闭。");
+  for await (const source of hostScripts(signal)) {
     if (!source.includes("MessageOuterSpacingProvider")) continue;
     const ids = resolveSentModuleIds(source);
     return inspectSentNative(requireModule(ids.message), requireModule(ids.attachment));

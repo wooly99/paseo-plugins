@@ -1,7 +1,7 @@
+import { hostScripts } from "./host-scripts";
 import { z } from "zod";
 import { currentHostId, resolveModuleIds, reason, type InstallationOwner, type StoreBinding } from "./host-draft-bridge";
-import { fingerprint, type ExternalSnapshot, type FileIdentity, type WorkspaceIdentity } from "./external-origin";
-import type { ExternalLiveSource, SourceGeometry } from "./quote-sources";
+import type { ExternalOrigin, ExternalSnapshot, WorkspaceIdentity } from "./external-origin";
 
 const callable = z.custom<(...args: unknown[]) => unknown>((x) => typeof x === "function");
 const nonempty = z.string().min(1);
@@ -12,20 +12,16 @@ const mapSchema = z.custom<Map<string, unknown>>((x) => x instanceof Map);
 const directorySchema = z.object({ agents: mapSchema, agentDetails: mapSchema, workspaces: mapSchema }).passthrough();
 const layoutSchema = z.object({ root: z.unknown(), focusedPaneId: z.string().nullable().optional(), parentTabIdByTabId: z.record(z.string(), z.string()).optional() }).passthrough();
 const storeSchema = z.object({ layoutByWorkspace: z.record(z.string(), z.unknown()), sheetsByWorkspace: z.record(z.string(), z.array(z.object({ tab: tabSchema, parentTabId: z.string().nullable().optional() }).passthrough())) }).passthrough();
-export const SOURCE_MODULE_SIGNATURES = {
+const SOURCE_MODULE_SIGNATURES = {
   routes: ["parseHostWorkspaceRouteFromPathname", "decodeWorkspaceIdFromPathSegment"],
   workspaceIdentity: ["normalizeWorkspaceOpaqueId", "resolveWorkspaceMapKeyByIdentity"],
   workspaceKey: ["buildWorkspaceTabPersistenceKey"],
-  workspaceSelectors: ["selectWorkspaceDirectory", "selectWorkspaceExists"],
   layout: ["useWorkspaceLayoutStore", "collectAllTabs", "findPaneById"],
   sessions: ["useSessionStore", "normalizeWorkspaceDescriptor"],
   pane: ["PaneProvider", "usePaneContext", "PaneFocusProvider"],
   keys: ["buildDraftStoreKey", "buildNewWorkspaceDraftKey"],
-};
-const CAPABILITIES = {
-  paths: { paths: ["normalizeWorkspaceFileLocation", "resolveWorkspaceFilePaths", "createWorkspaceFileTabTarget"] },
-  opener: { opener: ["openWorkspaceTargetAtLocation", "openWorkspaceTargetBeside"] },
-  editor: { editor: ["EditorView", "Decoration", "ViewPlugin"] },
+  opener: ["openWorkspaceTargetAtLocation", "openWorkspaceTargetBeside"],
+  editor: ["EditorView", "Decoration", "ViewPlugin"],
 };
 function field(value: unknown, key: string): unknown { return value !== null && (typeof value === "object" || typeof value === "function") ? Reflect.get(value, key) : undefined; }
 function functions(value: unknown, names: string[]) { return z.record(z.string(), callable).parse(Object.fromEntries(names.map((name) => [name, field(value, name)]))); }
@@ -61,42 +57,29 @@ function currentAncestors(root: HTMLElement): Fiber[] {
   throw new Error("无法确认原文所属标签。");
 }
 export interface ExternalOffer {
-  readonly label: string;
-  readonly selectionToken: object;
   readonly root: HTMLElement;
-  readonly snapshot: Promise<ExternalSnapshot>;
+  readonly snapshot: ExternalSnapshot;
   readonly recipients: readonly StoreBinding[];
   readonly preferred: StoreBinding | null;
-  readonly source: ExternalLiveSource;
+  readonly anchor: DOMRect;
   readonly validForAdd: () => boolean;
 }
 export type ExternalSelection = { kind: "offer"; offer: ExternalOffer } | { kind: "unavailable"; root: HTMLElement; reason: string } | null;
 export interface SourceHost {
-  capture(target?: EventTarget | null): ExternalSelection;
   observe(listener: (selection: ExternalSelection) => void): () => void;
-  reveal(snapshot: ExternalSnapshot): Promise<{ kind: "highlighted" } | { kind: "opened"; reason: string } | { kind: "unavailable"; reason: string }>;
+  openFile(origin: ExternalOrigin): void;
   dispose(): void;
 }
 
-export function createSourceHost(requireModule: (id: number) => unknown, source: string, installationOwner: InstallationOwner): SourceHost {
-  const ids = resolveModuleIds(source, SOURCE_MODULE_SIGNATURES);
+function createSourceHost(requireModule: (id: number) => unknown, source: string, installationOwner: InstallationOwner): SourceHost {
+  const ids = resolveModuleIds(source, SOURCE_MODULE_SIGNATURES, ["editor", "opener"]);
   const routes = functions(requireModule(ids.routes), ["parseHostWorkspaceRouteFromPathname"]);
   const identity = functions(requireModule(ids.workspaceIdentity), ["resolveWorkspaceMapKeyByIdentity"]);
   const workspaceKeys = functions(requireModule(ids.workspaceKey), ["buildWorkspaceTabPersistenceKey"]);
-  const selectors = functions(requireModule(ids.workspaceSelectors), ["selectWorkspaceDirectory"]);
   const layoutModule = requireModule(ids.layout), layout = functions(layoutModule, ["collectAllTabs", "findPaneById"]), layoutStore = store(field(layoutModule, "useWorkspaceLayoutStore"));
   const sessions = store(field(requireModule(ids.sessions), "useSessionStore"));
   const PaneProvider = callable.parse(field(requireModule(ids.pane), "PaneProvider"));
   const keys = functions(requireModule(ids.keys), ["buildDraftStoreKey"]);
-  const capabilities = new Map<string, unknown>();
-  const capability = (name: keyof typeof CAPABILITIES): Record<string, number> => {
-    if (!capabilities.has(name)) {
-      try { capabilities.set(name, resolveModuleIds(source, CAPABILITIES[name])); } catch (error) { capabilities.set(name, error); }
-    }
-    const value = capabilities.get(name); if (value instanceof Error) throw value;
-    return z.record(z.string(), z.number()).parse(value);
-  };
-  const pathFunctions = () => functions(requireModule(capability("paths").paths), ["resolveWorkspaceFilePaths", "normalizeWorkspaceFileLocation", "createWorkspaceFileTabTarget"]);
   let disposed = false, contextRevision = 0;
   const scope = (context?: z.infer<typeof workspaceRefSchema>): WorkspaceIdentity => {
     const route = workspaceRefSchema.parse(routes.parseHostWorkspaceRouteFromPathname(window.location.pathname));
@@ -106,8 +89,7 @@ export function createSourceHost(requireModule: (id: number) => unknown, source:
     const workspaceId = nonempty.parse(identity.resolveWorkspaceMapKeyByIdentity({ workspaces: session.workspaces, workspaceId: route.workspaceId }));
     if (context && (context.serverId !== route.serverId || identity.resolveWorkspaceMapKeyByIdentity({ workspaces: session.workspaces, workspaceId: context.workspaceId }) !== workspaceId)) throw new Error("原文不属于当前工作区。");
     const workspaceKey = nonempty.parse(workspaceKeys.buildWorkspaceTabPersistenceKey({ serverId: route.serverId, workspaceId }));
-    const root = nonempty.parse(selectors.selectWorkspaceDirectory(state, route.serverId, workspaceId));
-    return { serverId: route.serverId, workspaceId, workspaceKey, root };
+    return { serverId: route.serverId, workspaceId, workspaceKey };
   };
   const directory = (workspace: WorkspaceIdentity) => {
     const state = z.object({ sessions: z.record(z.string(), z.unknown()) }).parse(sessions.getState());
@@ -194,176 +176,94 @@ export function createSourceHost(requireModule: (id: number) => unknown, source:
     const preferred = recent ?? parentBinding ?? result[0] ?? null;
     return { recipients: result, preferred };
   };
-  const fileIdentity = (path: unknown, workspace: WorkspaceIdentity): FileIdentity => {
-    const requestedPath = nonempty.parse(path), resolved = z.object({ absolutePath: nonempty, relativePath: z.string().nullable() }).nullable().parse(pathFunctions().resolveWorkspaceFilePaths({ path: requestedPath, workspaceRoot: workspace.root }));
-    return { requestedPath, absolutePath: resolved?.absolutePath ?? null, relativePath: resolved?.relativePath ?? null };
-  };
-  const geometry = (root: HTMLElement): SourceGeometry => {
-    if (!visible(root)) return { kind: "unavailable" };
-    const r = root.getBoundingClientRect(), left = Math.max(0, r.left), right = Math.min(innerWidth, r.right), top = Math.max(0, r.top), bottom = Math.min(innerHeight, r.bottom);
-    return right > left && bottom > top ? { kind: "visible", rects: [new DOMRect(left, top, right - left, Math.min(22, bottom - top))], bounds: { left, right, top, bottom } } : { kind: "offscreen" };
-  };
-  const selections = new WeakMap<HTMLElement, { evidence: readonly unknown[]; token: object }>();
-  const makeOffer = (root: HTMLElement, captured: ReturnType<typeof contextFor>, evidence: readonly unknown[], snapshot: Promise<ExternalSnapshot>, valid: () => boolean, liveGeometry: () => SourceGeometry, reveal: ExternalLiveSource["reveal"]): ExternalSelection => {
-    void snapshot.catch(() => {});
-    const identity = [captured.workspace.workspaceKey, captured.context.tabId, JSON.stringify(captured.context.target), ...evidence];
-    const previous = selections.get(root);
-    const selectionToken = previous && identity.length === previous.evidence.length && identity.every((value, index) => Object.is(value, previous.evidence[index])) ? previous.token : {};
-    selections.set(root, { evidence: identity, token: selectionToken });
-    return { kind: "offer", offer: { root, selectionToken, label: captured.context.target.kind, snapshot, ...recipients(root, captured), validForAdd: valid, source: { valid, geometry: () => { try { return liveGeometry(); } catch { return { kind: "unavailable" }; } }, reveal } } };
-  };
-
-  const fileContext = (root: HTMLElement) => {
-    const captured = contextFor(root), valid = sourceGuard(root, captured), { context, workspace } = captured;
-    if (context.target.kind !== "file") throw new Error("原文文件标签无法验证。");
-    const file = fileIdentity(field(context.target, "path"), workspace);
-    return { captured, valid, context, workspace, file };
-  };
   const captureFile = (root: HTMLElement): ExternalSelection => {
     const preview = root.querySelector<HTMLElement>('[data-testid="markdown-preview-frame"]');
     const selection = window.getSelection();
     const range = selection?.rangeCount === 1 && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
-    if (!preview || !visible(preview) || !range || !preview.contains(range.startContainer) || !preview.contains(range.endContainer)) {
-      const editorRoot = root.querySelector<HTMLElement>('[data-testid="file-source-editor"]');
-      if (!editorRoot || !visible(editorRoot)) return null;
-      const moduleIds = capability("editor"), EditorView = field(requireModule(moduleIds.editor), "EditorView"), find = callable.parse(field(EditorView, "findFromDOM"));
-      const cm = editorRoot.querySelector(".cm-content") ?? editorRoot.querySelector(".cm-editor");
-      if (!cm) return null;
-      const view = find.call(EditorView, cm);
-      const read = () => {
-        const state = z.object({ selection: z.object({ ranges: z.array(z.unknown()), main: z.object({ from: z.number().int(), to: z.number().int() }) }) }).passthrough().parse(field(view, "state"));
-        const doc = field(field(view, "state"), "doc"), slice = callable.parse(field(doc, "sliceString")), lineAt = callable.parse(field(doc, "lineAt")), toString = callable.parse(field(doc, "toString"));
-        return { state, doc, slice, lineAt, content: z.string().parse(toString.call(doc)) };
-      };
-      const { state, doc, slice, lineAt, content } = read(), { from, to } = state.selection.main;
-      if (state.selection.ranges.length !== 1) throw new Error("暂不支持多个不连续的代码选区。");
-      if (from === to) return null;
-      const { captured, valid, context, workspace, file } = fileContext(root);
-      const text = z.string().parse(slice.call(doc, from, to)), lineStart = z.object({ number: z.number().int().positive() }).parse(lineAt.call(doc, from)).number, lineEnd = z.object({ number: z.number().int().positive() }).parse(lineAt.call(doc, to - 1)).number;
-      const snapshot = fingerprint(content).then((version): ExternalSnapshot => ({ text, title: `${file.requestedPath}:${lineStart}-${lineEnd}`, origin: { kind: "file", workspace, tabId: context.tabId, file, from, to, lineStart, lineEnd, version } }));
-      const sourceValid = () => valid() && field(view, "dom") instanceof HTMLElement && root.contains(z.instanceof(HTMLElement).parse(field(view, "dom")));
-      const exact = () => { try { return sourceValid() && read().content === content; } catch { return false; } };
-      const editorGeometry = () => {
-        if (!exact()) return { kind: "unavailable" } satisfies SourceGeometry;
-        const coords = callable.parse(field(view, "coordsAtPos")), a = coords.call(view, from), b = coords.call(view, to), bounds = geometry(root);
-        if (bounds.kind !== "visible" || !a || !b) return geometry(root);
-        const pa = z.object({ left: z.number(), top: z.number(), bottom: z.number() }).parse(a), pb = z.object({ right: z.number(), top: z.number(), bottom: z.number() }).parse(b);
-        const top = Math.max(pa.top, bounds.bounds.top), bottom = Math.min(pb.bottom, bounds.bounds.bottom);
-        return bottom > top ? { ...bounds, rects: [new DOMRect(Math.max(bounds.bounds.left, pa.left), top, Math.max(1, Math.min(bounds.bounds.right, pb.right) - pa.left), bottom - top)] } : { kind: "offscreen" } satisfies SourceGeometry;
-      };
-      return makeOffer(root, captured, [view, doc, from, to], snapshot, sourceValid, editorGeometry, async () => {
-        if (!exact()) return { kind: "unavailable", reason: "文件内容或编辑器已变化，原文位置不可用。" };
-        const dispatch = callable.parse(field(view, "dispatch")); dispatch.call(view, { selection: { anchor: from, head: to }, scrollIntoView: true });
-        return { kind: "highlighted" };
-      });
-    }
-    const text = range.toString(); if (!text.length) return null;
-    const { captured, valid, context, workspace, file } = fileContext(root);
-    const content = preview.textContent ?? "", start = range.startContainer, end = range.endContainer, startOffset = range.startOffset, endOffset = range.endOffset;
-    const exact = () => valid() && preview.textContent === content && range.startContainer === start && range.endContainer === end && range.startOffset === startOffset && range.endOffset === endOffset && range.toString() === text;
-    const snapshot = fingerprint(content).then((version): ExternalSnapshot => ({ text, title: `${file.requestedPath} · Markdown`, origin: { kind: "markdown", workspace, tabId: context.tabId, file, version } }));
-    const markdownGeometry = (): SourceGeometry => {
-      if (!exact()) return { kind: "unavailable" };
-      const bounds = geometry(preview); if (bounds.kind !== "visible") return bounds;
-      const pane = root.getBoundingClientRect();
-      let left = Math.max(bounds.bounds.left, pane.left), right = Math.min(bounds.bounds.right, pane.right), top = Math.max(bounds.bounds.top, pane.top), bottom = Math.min(bounds.bounds.bottom, pane.bottom);
-      for (let ancestor: HTMLElement | null = preview; ancestor; ancestor = ancestor.parentElement) {
-        const style = getComputedStyle(ancestor), rect = ancestor.getBoundingClientRect();
-        if (style.overflowX !== "visible") { left = Math.max(left, rect.left + ancestor.clientLeft); right = Math.min(right, rect.left + ancestor.clientLeft + ancestor.clientWidth); }
-        if (style.overflowY !== "visible") { top = Math.max(top, rect.top + ancestor.clientTop); bottom = Math.min(bottom, rect.top + ancestor.clientTop + ancestor.clientHeight); }
-      }
-      if (right <= left || bottom <= top) return { kind: "offscreen" };
-      const rects = Array.from(range.getClientRects(), (rect) => {
-        const x = Math.max(left, rect.left), y = Math.max(top, rect.top);
-        return new DOMRect(x, y, Math.min(right, rect.right) - x, Math.min(bottom, rect.bottom) - y);
-      }).filter((rect) => rect.width > 0 && rect.height > 0);
-      return rects.length ? { kind: "visible", rects, bounds: { left, right, top, bottom } } : { kind: "offscreen" };
+    const fileInfo = () => {
+      const captured = contextFor(root);
+      if (captured.context.target.kind !== "file") throw new Error("原文文件标签无法验证。");
+      const file = { requestedPath: nonempty.parse(captured.context.target.path) };
+      return { captured, file, workspace: captured.workspace };
     };
-    return makeOffer(root, captured, [preview, content, start, end, startOffset, endOffset], snapshot, valid, markdownGeometry, async () => {
-      if (!exact()) return { kind: "unavailable", reason: "Markdown 预览已变化，原文位置不可用。" };
-      const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range);
-      for (let ancestor = preview.parentElement; ancestor && root.contains(ancestor); ancestor = ancestor.parentElement) {
-        const style = getComputedStyle(ancestor), rect = ancestor.getBoundingClientRect(), selected = range.getBoundingClientRect();
-        if (/auto|scroll/.test(style.overflowY) && ancestor.scrollHeight > ancestor.clientHeight) ancestor.scrollTop += selected.top - rect.top - ancestor.clientTop - Math.min(40, ancestor.clientHeight / 4);
-        if (/auto|scroll/.test(style.overflowX) && ancestor.scrollWidth > ancestor.clientWidth) ancestor.scrollLeft += selected.left - rect.left - ancestor.clientLeft;
-      }
-      return markdownGeometry().kind === "visible" ? { kind: "highlighted" } : { kind: "unavailable", reason: "Markdown 原文仍在预览可见区域外。" };
-    });
+    const isPreview = preview && visible(preview) && range && preview.contains(range.startContainer) && preview.contains(range.endContainer);
+    if (isPreview) {
+      const text = range.toString();
+      if (!text.trim()) return null;
+      const { file, workspace, captured } = fileInfo();
+      const snapshot: ExternalSnapshot = { text, title: `${file.requestedPath} · Markdown`, origin: { kind: "markdown", workspace, file } };
+      const anchor = range.getClientRects()[0] ?? range.getBoundingClientRect();
+      return offer(captured, snapshot, anchor);
+    }
+    const editor = root.querySelector<HTMLElement>('[data-testid="file-source-editor"]');
+    const cm = editor?.querySelector(".cm-content, .cm-editor");
+    if (!cm || !editor || !visible(editor)) return null;
+    if (ids.editor === undefined) throw new Error("未找到文本编辑器接口。");
+    const EditorView = field(requireModule(ids.editor), "EditorView");
+    const view = callable.parse(field(EditorView, "findFromDOM")).call(EditorView, cm);
+    const state = field(view, "state"), doc = field(state, "doc");
+    const { ranges, main: { from, to } } = z.object({
+      ranges: z.array(z.unknown()), main: z.object({ from: z.number(), to: z.number() }),
+    }).parse(field(state, "selection"));
+    if (from === to) return null;
+    if (ranges.length !== 1) throw new Error("请一次选择一个连续区域。");
+    const { file, workspace, captured } = fileInfo();
+    const text = z.string().parse(callable.parse(field(doc, "sliceString")).call(doc, from, to));
+    const lineAt = (pos: number) => z.object({ number: z.number() }).parse(callable.parse(field(doc, "lineAt")).call(doc, pos)).number;
+    const lineStart = lineAt(from), lineEnd = lineAt(to - 1);
+    const lines = lineStart === lineEnd ? String(lineStart) : `${lineStart}-${lineEnd}`;
+    const snapshot: ExternalSnapshot = { text, title: `${file.requestedPath}:${lines}`, origin: { kind: "file", workspace, file, lineStart, lineEnd } };
+    const coords = z.object({ left: z.number(), top: z.number(), bottom: z.number() }).nullable().parse(
+      callable.parse(field(view, "coordsAtPos")).call(view, from));
+    const anchor = coords ? DOMRect.fromRect({ x: coords.left, y: coords.top, height: coords.bottom - coords.top }) : editor.getBoundingClientRect();
+    return offer(captured, snapshot, anchor);
+
+    function offer(captured: ReturnType<typeof contextFor>, snapshot: ExternalSnapshot, anchor: DOMRect): ExternalSelection {
+      return { kind: "offer", offer: { root, anchor, snapshot, ...recipients(root, captured), validForAdd: sourceGuard(root, captured) } };
+    }
   };
 
-  const reveal: SourceHost["reveal"] = async (snapshot) => {
-    const { origin } = snapshot;
-    if (!scopeValid(origin.workspace)) return { kind: "unavailable", reason: "请返回原工作区后定位原文。" };
-    if (origin.kind === "file") {
-      for (const root of document.querySelectorAll<HTMLElement>('[data-testid="workspace-file-pane"]')) {
-        try {
-          const current = contextFor(root);
-          if (!visible(root) || current.context.target.kind !== "file" || !sameTarget(current.workspace, origin.workspace) || field(current.context.target, "path") !== origin.file.requestedPath) continue;
-          const cm = root.querySelector(".cm-content"); if (!cm) continue;
-          const id = capability("editor"), EditorView = field(requireModule(id.editor), "EditorView"), find = callable.parse(field(EditorView, "findFromDOM")), view = find.call(EditorView, cm), doc = field(field(view, "state"), "doc");
-          const content = z.string().parse(callable.parse(field(doc, "toString")).call(doc));
-          if ((await fingerprint(content)).digest !== origin.version.digest || !scopeValid(origin.workspace) || field(field(view, "state"), "doc") !== doc || !visible(root) || !root.contains(z.instanceof(HTMLElement).parse(field(view, "dom")))) continue;
-          if (field(contextFor(root).context.target, "path") !== origin.file.requestedPath) continue;
-          if (z.string().parse(callable.parse(field(doc, "sliceString")).call(doc, origin.from, origin.to)) !== snapshot.text) continue;
-          callable.parse(field(view, "dispatch")).call(view, { selection: { anchor: origin.from, head: origin.to }, scrollIntoView: true });
-          return { kind: "highlighted" };
-        } catch { continue; }
-      }
-    }
-    if (!scopeValid(origin.workspace)) return { kind: "unavailable", reason: "工作区已切换。" };
-    const target = pathFunctions().createWorkspaceFileTabTarget(pathFunctions().normalizeWorkspaceFileLocation({ path: origin.file.requestedPath }));
-    if (!target) return { kind: "unavailable", reason: "原文路径无法验证。" };
-    const opened = functions(requireModule(capability("opener").opener), ["openWorkspaceTargetAtLocation"]).openWorkspaceTargetAtLocation({ workspaceKey: origin.workspace.workspaceKey, target, location: "main" });
-    return typeof opened === "string" && opened.length ? { kind: "opened", reason: "已打开文件，原文位置未验证。" } : { kind: "unavailable", reason: "无法打开原文标签。" };
+  // Compatibility with desktop releases predating the workspace layout API.
+  const openFile = (origin: ExternalOrigin) => {
+    const workspace = scope(origin.workspace);
+    const target = { kind: "file", path: origin.file.requestedPath,
+      ...(origin.kind === "file" && { lineStart: origin.lineStart, lineEnd: origin.lineEnd }) };
+    if (ids.opener === undefined) throw new Error("未找到文件打开接口。");
+    functions(requireModule(ids.opener), ["openWorkspaceTargetAtLocation"])
+      .openWorkspaceTargetAtLocation({ workspaceKey: workspace.workspaceKey, target, location: "main" });
   };
   const rootFor = (target?: EventTarget | null): HTMLElement | null => {
     const element = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null;
     return element?.closest<HTMLElement>('[data-testid="workspace-file-pane"]') ?? null;
   };
-  const capture: SourceHost["capture"] = (target) => {
+  const capture = (root: HTMLElement): ExternalSelection => {
     if (disposed) return null;
     reconcileRoute();
     if (currentHostId(window.location.href) !== installationOwner.hostId) return null;
-    const root = rootFor(target === undefined ? window.getSelection()?.anchorNode : target);
-    if (!root || !visible(root)) return null;
+    if (!visible(root)) return null;
     try {
       return captureFile(root);
     } catch (error) { return { kind: "unavailable", root, reason: reason(error) }; }
   };
   const cleanups = new Set<() => void>();
   return {
-    capture, reveal,
+    openFile,
     observe(listener) {
-      let frame = 0, scanFrame = 0, activeRoot: HTMLElement | null = null, stopped = false;
-      let lastSelection: ExternalSelection = null, refreshPending = false;
-      const publish = (target?: EventTarget | null, refresh = true) => {
-        if (stopped || disposed) return;
-        if (target) activeRoot = rootFor(target);
-        refreshPending ||= refresh;
-        cancelAnimationFrame(frame); frame = requestAnimationFrame(() => {
-          frame = 0; if (stopped) return;
-          if (refreshPending) lastSelection = capture(activeRoot);
-          refreshPending = false; listener(lastSelection);
-        });
+      let frame = 0;
+      const publish = (event: Event) => {
+        if (event instanceof KeyboardEvent && event.key === "Escape") return;
+        const root = rootFor(event.target);
+        if (!root || disposed) return;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => listener(capture(root)));
       };
-      const scan = () => {
-        scanFrame = 0; reconcileRoute();
-        if (activeRoot && (!visible(activeRoot) || lastSelection?.kind === "offer" && !lastSelection.offer.validForAdd())) { activeRoot = null; lastSelection = null; listener(null); }
-      };
-      const scheduleScan = () => { if (!scanFrame && !stopped) scanFrame = requestAnimationFrame(scan); };
-      const ignored = (target: EventTarget | null) => target instanceof Element && !!target.closest('[data-paseo-quote],[data-paseo-quote-editor],[data-paseo-quote-preview],[data-paseo-quote-source]');
-      const pointer = (event: Event) => { if (!ignored(event.target)) publish(event.target); };
-      const selection = () => { if (!ignored(document.activeElement) && rootFor(window.getSelection()?.anchorNode)) publish(window.getSelection()?.anchorNode); };
-      const viewport = () => { scheduleScan(); if (activeRoot) publish(activeRoot, false); };
-      const observer = new MutationObserver((records) => { if (records.some((entry) => { const target = entry.target instanceof Element ? entry.target : entry.target.parentElement; return target && !target.closest("[data-paseo-quote],[data-paseo-quote-chip],[data-paseo-quote-source],[data-paseo-quote-editor],[data-paseo-quote-preview]"); })) scheduleScan(); }); observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "aria-hidden"] });
-      const unlayout = callable.parse(layoutStore.subscribe(scheduleScan)), unsession = callable.parse(sessions.subscribe(scheduleScan));
-      document.addEventListener("pointerup", pointer, true); document.addEventListener("keyup", pointer, true); document.addEventListener("selectionchange", selection);
-      window.addEventListener("resize", viewport); window.addEventListener("scroll", viewport, true); scheduleScan();
+      document.addEventListener("pointerup", publish, true);
+      document.addEventListener("keyup", publish, true);
       const cleanup = () => {
-        if (stopped) return; stopped = true; cancelAnimationFrame(frame); cancelAnimationFrame(scanFrame); observer.disconnect();
-        unlayout(); unsession();
-        document.removeEventListener("pointerup", pointer, true); document.removeEventListener("keyup", pointer, true); document.removeEventListener("selectionchange", selection);
-        window.removeEventListener("resize", viewport); window.removeEventListener("scroll", viewport, true); cleanups.delete(cleanup);
+        cancelAnimationFrame(frame);
+        document.removeEventListener("pointerup", publish, true);
+        document.removeEventListener("keyup", publish, true);
+        cleanups.delete(cleanup);
       };
       cleanups.add(cleanup); return cleanup;
     },
@@ -372,12 +272,9 @@ export function createSourceHost(requireModule: (id: number) => unknown, source:
 }
 
 export async function discoverSourceHost({ owner, signal }: { owner: InstallationOwner; signal: AbortSignal }): Promise<SourceHost> {
-  const runtime = z.object({ __r: callable }).parse(globalThis), base = new URL(window.location.href);
-  const urls = Array.from(document.scripts).flatMap((script) => { if (!script.src) return []; const url = new URL(script.src, base); return url.host === base.host && url.protocol === base.protocol ? [url.href] : []; });
+  const runtime = z.object({ __r: callable }).parse(globalThis);
   let editorSource = "";
-  for (const url of urls) {
-    const response = await fetch(url, { signal }); if (!response.ok) continue;
-    const source = await response.text(); if (signal.aborted) throw new Error("注释插件已关闭。");
+  for await (const source of hostScripts(signal)) {
     // Paseo 0.22 loads CodeMirror in a shared script before the workspace bundle.
     if (!source.includes("useWorkspaceLayoutStore")) {
       if (source.includes("EditorView")) editorSource = source;

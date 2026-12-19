@@ -80,7 +80,7 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
   const dispose = f.install();
   try {
     await tick();
-    assert.equal(controls(f).button.textContent, "1 条注释");
+    assert.equal(controls(f).button.textContent, "1 条引用");
     assert.deepEqual([...f.native().querySelectorAll("button")].map((chip) => chip.parentElement!.style.display), ["", "none", ""]);
     await f.render({ ...defaults, images: [], message: "", attachments: [quote()] });
     assert.equal(f.native().style.display, "none");
@@ -102,7 +102,7 @@ test("手机引用和各自的回复合并发送后，可以在桌面按组展�
   try {
     await tick();
     const { button, shadow } = controls(f);
-    assert.equal(button.textContent, "3 条注释");
+    assert.equal(button.textContent, "3 条引用");
     button.click();
     assert.deepEqual([...shadow.querySelectorAll("pre")].map((node) => node.textContent),
       [quote().text, "> 第一行\n>\n> 第二行\n\n保留第一行\n改写第二行", "> 另一段\n\n删除"]);
@@ -121,7 +121,7 @@ for (const provider of ["quote", "quote-notes"]) {
     try {
       await tick();
       const { element, shadow, button, panel } = controls(f);
-      assert.equal(button.textContent, "1 条注释");
+      assert.equal(button.textContent, "1 条引用");
       assert.equal(element.nextSibling, native); assert.equal(native.nextSibling, footer);
       assert.equal(f.doc.querySelector('[data-paseo-sent-quotes="popup"]')!.parentElement, f.doc.body);
       assert.equal(native.style.display, ""); assert.equal(frames[0].style.display, "none"); assert.equal(frames[1].style.display, "");
@@ -146,7 +146,7 @@ test("quote-only rows hide empty native shell reversibly, and numbered disclosur
   const dispose = f.install();
   try {
     await tick(); const { element, shadow, button, panel } = controls(f);
-    assert.equal(native.style.display, "none"); assert.equal(button.textContent, "2 条注释");
+    assert.equal(native.style.display, "none"); assert.equal(button.textContent, "2 条引用");
     button.dispatchEvent(new f.dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true, cancelable: true }));
     assert.equal(panel.hidden, false); assert.equal(shadow.activeElement, panel); assert.equal(panel.tabIndex, -1); assert.deepEqual([...shadow.querySelectorAll("pre")].map((pre) => pre.textContent), [quote().text, second.text]);
     assert.match(shadow.querySelectorAll(".entry-head")[1].textContent!, /^2\. /);

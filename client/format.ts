@@ -1,5 +1,3 @@
-export { formatQuote, encodeAnnotation, decodeAnnotation, type Annotation, type QuoteSource } from "../shared/quote";
-
 export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
@@ -9,10 +7,7 @@ const CONTEXT_TURNS = 8;
 const TURN_LIMIT = 6_000;
 const CONTEXT_LIMIT = 30_000;
 
-/**
- * Instructions for a side chat. The side agent is a fresh session: Paseo cannot
- * fork a conversation, so the recent main-chat turns travel here instead.
- */
+/** Only the first question needs a snapshot of the main conversation. */
 export function buildSideChatSystemPrompt(turns: readonly ChatTurn[], quote: string): string {
   const source = findSourceTurn(turns, quote);
   const recent = turns.slice(-CONTEXT_TURNS);
@@ -63,8 +58,8 @@ function clip(text: string, limit: number): string {
 }
 
 /** Short, single-line side chat title from the question. */
-export function sideChatTitle(question: string): string {
+export function sideChatTitle(question: string, locale: string): string {
   const line = question.trim().split("\n")[0] ?? "";
   const short = line.length > 48 ? `${line.slice(0, 47)}…` : line;
-  return `Side chat: ${short || "quote"}`;
+  return locale.startsWith("zh") ? `侧聊 · ${short}` : `Side chat · ${short}`;
 }

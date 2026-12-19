@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { captureSource, QuoteSources } from "../client/quote-sources";
-import { makeQuote } from "../client/host-draft-bridge";
 import { readPaneContext } from "../client/host-source-bridge";
-import { setup } from "./dom";
+import { decodeExternal, encodeExternal } from "../client/external-origin";
 
 test("Markdown panes read the workspace reference from Paseo 0.22 and older layouts", () => {
   const workspace = { serverId: "host-a", workspaceId: "workspace-one" };
@@ -14,43 +12,15 @@ test("Markdown panes read the workspace reference from Paseo 0.22 and older layo
   assert.throws(() => readPaneContext(tab), /工作区/);
 });
 
-test("exact ranges reject replacement, mutation and scope collisions without first-text matching", () => {
-  const { dom, anchor, binding } = setup();
-  const registry = new QuoteSources(), id = makeQuote("> original", "original", dom.window.location.href).item.id;
-  const repeated = anchor.cloneNode(true); binding.anchor.append(repeated);
-  const range = dom.window.document.createRange(); range.selectNodeContents(anchor);
-  registry.remember("host-a", id, captureSource(range, binding.anchor));
-  dom.window.getSelection()?.removeAllRanges();
-  assert.equal(registry.resolve("host-a", id)?.range.toString(), "原始引用内容");
-  assert.equal(registry.resolve("host-b", id), null);
-  anchor.replaceWith(anchor.cloneNode(true));
-  assert.equal(registry.resolve("host-a", id), null);
-  assert.equal(registry.reveal("host-a", id), false);
-  const second = dom.window.document.createRange(); second.selectNodeContents(repeated);
-  registry.remember("host-a", id, captureSource(second, binding.anchor));
-  repeated.textContent = "原始引用内容";
-  assert.equal(registry.resolve("host-a", id), null);
-  registry.dispose(); dom.window.close();
-});
-
-test("source geometry measures live selection, clips to transcript and composer, and returns offscreen", () => {
-  const { dom, anchor, binding, wrapper } = setup();
-  const registry = new QuoteSources(), id = makeQuote("> original", "original", dom.window.location.href).item.id;
-  const rect = (x: number, y: number, width: number, height: number) => new dom.window.DOMRect(x, y, width, height);
-  let current = rect(100, 180, 120, 20);
-  dom.window.Range.prototype.getClientRects = () => Object.assign([current], { item: () => current });
-  binding.anchor.getBoundingClientRect = () => rect(50, 40, 500, 500);
-  wrapper.getBoundingClientRect = () => rect(50, 450, 500, 100);
-  const range = dom.window.document.createRange(); range.selectNodeContents(anchor);
-  registry.remember("scope", id, captureSource(range, binding.anchor));
-  const first = registry.geometry("scope", id, wrapper);
-  assert.equal(first.kind, "visible");
-  if (first.kind === "visible") assert.equal(first.rects[0].top, 180);
-  current = rect(100, 260, 120, 20);
-  const moved = registry.geometry("scope", id, wrapper);
-  if (moved.kind !== "visible") throw new Error("Expected moved source");
-  assert.equal(moved.rects[0].top, 260);
-  current = rect(100, 500, 120, 20);
-  assert.equal(registry.geometry("scope", id, wrapper).kind, "offscreen");
-  registry.dispose(); dom.window.close();
+test("文件只携带路径和行号，保留旧草稿定位并原样保存多行代码", () => {
+  const workspace = { serverId: "host1", workspaceId: "workspace1", root: "local-root", workspaceKey: "key" };
+  const file = { requestedPath: "src/a.ts" };
+  const origin = { kind: "file" as const, workspace, file, lineStart: 2, lineEnd: 4 };
+  const original = "    one\n    two\n    three";
+  const encoded = encodeExternal({ text: original, title: "src/a.ts:2-4", origin }, "paseo://app/");
+  assert.doesNotMatch(decodeURIComponent(encoded.url), /local-root|fingerprint|workspaceKey/);
+  const expected = { text: original, origin: { ...origin, workspace: { serverId: "host1", workspaceId: "workspace1" } } };
+  assert.deepEqual(decodeExternal({ ...encoded, text: encoded.text + "\n\n修改", subtitle: "修改" }), expected);
+  const legacy = { v: 1, origin: { ...origin, version: { digest: "a".repeat(64) } }, prefix: "引用来源：src/a.ts:2-4\n\n", suffix: "" };
+  assert.deepEqual(decodeExternal({ text: encoded.text, url: "paseo://app/#paseo-annotation=" + encodeURIComponent(JSON.stringify(legacy)) }), expected);
 });

@@ -1,694 +1,656 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { Platform } from "react-native";
-import { contrast, hasTextContrast, neutral, parseColor, type Rgba, white } from "./contrast";
-import { startSideChat } from "./actions";
-import { formatQuote, type QuoteSource } from "./format";
-import { installSentQuotes } from "./sent-quotes";
-import { installQuoteComposer } from "./quote-composer";
-import type { ExternalOffer, ExternalSelection } from "./host-source-bridge";
+import { createSideChats } from "./actions";
 import type { AnnotationPreferences } from "./annotation-preferences";
-import type { AnnotationKind } from "../shared/preferences";
-import { currentHostId, discoverInstallationOwner, type InstallationOwner, type StoreBinding } from "./host-draft-bridge";
+import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
+import { decodeExternal, encodeExternal, type ExternalOrigin } from "./external-origin";
+import {
+  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner,
+  makeQuote, mutateQuotes, readQuotes, reason, writeQuoteComment,
+  type ComposerBinding, type DraftBinding, type DraftHost, type InstallationOwner, type QuoteAttachment, type QuoteRef, type WriteOutcome,
+} from "./host-draft-bridge";
+import { discoverSourceHost, type ExternalOffer, type ExternalSelection, type SourceHost } from "./host-source-bridge";
+import { createReply, collapseQuotes, quoteCount, originalText, zh, en } from "./reply";
+import { installSentQuotes } from "./sent-quotes";
 import type { SettingsLanguage } from "./settings-language";
-import { toolbarCopy } from "./toolbar-copy";
+import { decodeAnnotation, encodeAnnotation, formatQuote } from "../shared/quote";
+import type { AnnotationKind } from "../shared/preferences";
 
-/*
- * Web and desktop only. Native apps use the composer pill in mobile.tsx.
- * The floating selection toolbar needs DOM ranges and host coordinates.
- *
- * The bar lives in a shadow root on `document.body`: the chat clips and
- * translates its content, and the host's global CSS would otherwise restyle the
- * bar. The comment field is the one exception. It is a light-DOM textarea slotted
- * into the shadow tree, because the host's keyboard shortcuts classify the
- * event target: a textarea reads as "editable", while anything inside a shadow
- * root reads as the shadow host, where Escape interrupts the agent and Space
- * toggles voice.
- */
-
-// ---------------------------------------------------------------------------
-// Host DOM contract (Paseo 0.10)
-
-/** One chat transcript. Inactive tabs keep theirs mounted with `display: none`. */
-const CHAT_SCROLL = '[data-testid="agent-chat-scroll"]';
-/** The composer textarea. Every retained chat has one, visible or not. */
-const COMPOSER = "textarea[data-composer-input]";
-/** A split-view pane; its tab row names the agent whose chat it shows. */
 const PANE = '[data-testid^="workspace-pane-"]';
-const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
-const AGENT_TAB_PREFIX = "workspace-tab-agent_";
-/** Markdown serialization hints the host puts on rendered assistant messages. */
-const CODE_BLOCK = '[data-paseo-markdown-tag="pre"]';
-const CODE_SPAN = '[data-paseo-markdown-tag="code"]';
-const CODE_LANGUAGE_ATTRIBUTE = "data-paseo-markdown-language";
-/** Monospace surfaces such as tool output. */
-const CODE_SURFACE = "[data-pmono]";
+const CHAT = '[data-testid="agent-chat-scroll"]';
+const INPUT = "textarea[data-composer-input]";
+const TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
+const TAB_PREFIX = "workspace-tab-agent_";
+const GAP = 8;
 
-// ---------------------------------------------------------------------------
-// The DOM this module uses. The plugin typechecks without the DOM library.
-
-interface DomRect {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-interface DomEvent {
-  readonly type: string;
-  readonly target: DomNode | null;
-  readonly defaultPrevented: boolean;
-  preventDefault(): void;
-  stopPropagation(): void;
-}
-
-interface DomKeyboardEvent extends DomEvent {
-  readonly key: string;
-  readonly shiftKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly metaKey: boolean;
-  readonly altKey: boolean;
-  readonly isComposing: boolean;
-  readonly keyCode: number;
-}
-
-type DomListener = (event: DomEvent) => void;
-
-interface DomEventTarget {
-  addEventListener(type: string, listener: DomListener, capture?: boolean): void;
-  removeEventListener(type: string, listener: DomListener, capture?: boolean): void;
-  dispatchEvent(event: DomEvent): boolean;
-}
-
-interface DomNode extends DomEventTarget {
-  readonly nodeType: number;
-  readonly parentElement: DomElement | null;
-  readonly isConnected: boolean;
-}
-
-interface DomStyle {
-  setProperty(name: string, value: string, priority?: string): void;
-  readonly color: string;
-  readonly backgroundColor: string;
-  readonly fontFamily: string;
-}
-
-interface DomElement extends DomNode {
-  readonly style: DomStyle;
-  readonly offsetWidth: number;
-  readonly offsetHeight: number;
-  textContent: string | null;
-  innerHTML: string;
-  hidden: boolean;
-  closest(selector: string): DomElement | null;
-  matches(selector: string): boolean;
-  querySelector(selector: string): DomElement | null;
-  querySelectorAll(selector: string): ArrayLike<DomElement>;
-  getAttribute(name: string): string | null;
-  setAttribute(name: string, value: string): void;
-  appendChild<Child extends DomNode>(child: Child): Child;
-  contains(node: DomNode | null): boolean;
-  remove(): void;
-  getClientRects(): ArrayLike<DomRect>;
-  attachShadow(init: { mode: "open" }): DomShadowRoot;
-  focus(options?: { preventScroll?: boolean }): void;
-}
-
-interface DomSelect extends DomElement { value: string; disabled: boolean; }
-interface DomButton extends DomElement {
-  disabled: boolean;
-}
-
-interface DomShadowRoot {
-  innerHTML: string;
-  querySelector(selector: string): DomElement | null;
-}
-
-interface DomTextArea extends DomElement {
-  value: string;
-  placeholder: string;
-  rows: number;
-  readOnly: boolean;
-  disabled: boolean;
-  scrollTop: number;
-  readonly scrollHeight: number;
-  setSelectionRange(start: number, end: number): void;
-}
-
-interface DomRange {
-  cloneRange(): DomRange;
-  readonly startContainer: DomNode;
-  readonly endContainer: DomNode;
-  readonly commonAncestorContainer: DomNode;
-  getClientRects(): ArrayLike<DomRect>;
-  getBoundingClientRect(): DomRect;
-}
-
-interface DomSelection {
-  readonly isCollapsed: boolean;
-  readonly rangeCount: number;
-  getRangeAt(index: number): DomRange;
-  toString(): string;
-}
-
-interface DomDataTransfer {
-  getData(format: string): string;
-}
-
-declare const window: DomEventTarget & {
-  readonly location: { readonly href: string };
-  readonly innerWidth: number;
-  readonly innerHeight: number;
-  getSelection(): DomSelection | null;
-  getComputedStyle(element: DomElement): DomStyle;
-  setTimeout(callback: () => void, ms: number): number;
-  clearTimeout(handle: number): void;
+const messages = {
+  zh: { ...zh, side: "侧聊提问", chat: "聊天", receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
+    edit: "编辑回复", retry: "重试", collapseList: "收起", loading: "正在读取设置…", disabledKind: "此类注释已关闭",
+    sending: "正在发送…", saving: "正在保存…", openFile: "打开文件", sideHint: "写下回复或想单独讨论的问题…" },
+  en: { ...en, side: "Ask in side chat", chat: "Chat", receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
+    edit: "Edit reply", retry: "Retry", collapseList: "Collapse", loading: "Loading settings…", disabledKind: "This annotation type is off",
+    sending: "Sending…", saving: "Saving…", openFile: "Open file", sideHint: "Write a reply or a question for side chat…" },
 };
-declare const document: DomEventTarget & {
-  readonly body: DomElement;
-  readonly activeElement: DomElement | null;
-  createElement(tag: "div" | "option"): DomElement;
-  createElement(tag: "textarea"): DomTextArea;
-  execCommand(command: "insertText", showUi: boolean, value: string): boolean;
-};
-declare const Event: new (type: string, init?: { bubbles?: boolean }) => DomEvent;
-declare const DataTransfer: new () => DomDataTransfer;
-declare const ClipboardEvent: new (
-  type: string,
-  init: { bubbles: boolean; cancelable: boolean; clipboardData: DomDataTransfer },
-) => DomEvent;
+type Copy = typeof messages.en;
+const CSS = `
+:host{all:initial;font:13px/1.5 var(--quote-font,system-ui,sans-serif);color:var(--quote-fg)}
+*{box-sizing:border-box} [hidden]{display:none!important}
+button,select{appearance:none;font:inherit;color:inherit;cursor:pointer;border:0;background:none;border-radius:7px;padding:5px 9px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:hover:not(:disabled){background:var(--quote-hover)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--quote-muted);outline-offset:1px}
+button:disabled{opacity:.44;cursor:default}
+.panel{border-radius:14px;background:var(--quote-bg);border:1px solid var(--quote-border);box-shadow:0 8px 32px #0003,0 1px 4px #0001;overflow:auto;overscroll-behavior:contain}
+.bar{border-radius:10px;display:flex;align-items:center;padding:3px;font-weight:500;max-width:min(420px,calc(100vw - 16px))}
+.bar .label,.line,.source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bar .label{max-width:230px}.bar svg{flex:none}
+.switch{width:26px;position:relative;text-align:center;flex:none;border-left:1px solid var(--quote-border)}
+select{position:absolute;inset:0;width:100%;height:100%;opacity:0}.switch:focus-within{outline:1px solid var(--quote-muted)}
+option{background:var(--quote-bg);color:var(--quote-fg)}.status{color:var(--quote-muted);font-size:12px;padding:3px 6px;overflow-wrap:anywhere}.status:empty{display:none}
+.editor{display:flex;flex-direction:column;gap:12px;padding:15px;max-height:inherit}.editor>*{flex-shrink:0}
+header{display:flex;align-items:center;gap:7px;font-weight:600}
+.excerpt{border-left:3px solid var(--quote-accent);padding-left:10px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--quote-muted);user-select:text;-webkit-user-select:text;max-height:min(160px,26vh);overflow:auto}
+.excerpt.short{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.expand{align-self:flex-start;padding:0;color:var(--quote-muted);font-size:12px;margin-top:-6px}
+.field{background:var(--quote-hover);border-radius:9px;border:1px solid var(--quote-border)}.field:focus-within{border-color:var(--quote-accent)}
+.footer{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.footer button{padding:7px 12px;font-weight:500}
+.footer .push{flex:1}button.primary,button.primary:hover:not(:disabled){background:var(--quote-accent);color:var(--quote-on-accent)}
+.secondary,.chip{border:1px solid var(--quote-border)}
+.chip{border-radius:22px;font-size:12px;color:var(--quote-muted);align-self:flex-start}.chip[aria-expanded=true]{border-color:transparent;padding:2px 4px}
+.tray{display:flex;flex-direction:column;gap:6px;min-width:0;padding:3px 2px;max-height:min(260px,32vh)}
+.list{display:flex;flex-direction:column;gap:6px;overflow:auto;overscroll-behavior:contain}
+.entry{display:flex;align-items:center;border:1px solid var(--quote-border);border-radius:10px;padding:7px 9px;gap:7px;flex:none;background:color-mix(in srgb,var(--quote-hover) 37%, transparent)}
+.content{min-width:0;flex:1;border-left:2px solid var(--quote-accent);padding-left:9px}
+.line{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--quote-muted)}
+.source{display:block;max-width:55%;flex:none;font-size:12px;padding:0;font-weight:600}
+.line.original{display:block;cursor:pointer}button.source:hover{text-decoration:underline}.edit,.remove{padding:6px;color:var(--quote-muted);flex:none}
+.comment{display:block;width:100%;text-align:left;font:inherit;padding:1px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remove:hover,[data-action=delete]:hover{color:#d05650}
+`;
+const pencil = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 13-13-4-4L4 15z"/></svg>';
+const removeIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>';
 
-const ELEMENT_NODE = 1;
+function surface(name: string, html: string) {
+  const element = document.createElement("div");
+  element.setAttribute(`data-paseo-quote${name}`, "");
+  // Paseo checks the composed event target in capture phase for keyboard shortcuts.
+  element.setAttribute("contenteditable", "true");
+  element.setAttribute("aria-readonly", "true");
+  element.addEventListener("beforeinput", e => {
+    if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+  }, true);
+  const root = element.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>${CSS}</style>${html}`;
+  return { element, root };
+}
 
-// ---------------------------------------------------------------------------
-// Reading a selection
+function place(element: HTMLElement, anchor: DOMRect, pane: HTMLElement, editor = false) {
+  const box = pane.getBoundingClientRect();
+  const left = Math.max(0, box.left) + GAP, right = Math.min(window.innerWidth, box.right || window.innerWidth) - GAP;
+  const top = Math.max(0, box.top) + GAP, bottom = Math.min(window.innerHeight, box.bottom || window.innerHeight) - GAP;
+  const width = Math.max(0, right - left);
+  Object.assign(element.style, {
+    display: "block", position: "fixed", zIndex: "2147483646", width: editor ? `${Math.min(416, width)}px` : "max-content",
+    maxWidth: `${width}px`, maxHeight: `${Math.max(0, bottom - top)}px`,
+  });
+  const x = anchor.left + (anchor.width - element.offsetWidth) / 2;
+  const above = anchor.top - element.offsetHeight - GAP;
+  const below = anchor.bottom + GAP;
+  element.style.left = `${Math.max(left, Math.min(x, right - element.offsetWidth))}px`;
+  element.style.top = `${Math.max(top, Math.min(above >= top ? above : below, bottom - element.offsetHeight))}px`;
+}
 
-interface Snapshot {
-  range: DomRange;
-  source: QuoteSource;
-  /** Rendered text, for the preview. */
+function visible<T extends HTMLElement>(root: Element, selector: string) {
+  const matches = Array.from(root.querySelectorAll<T>(selector)).filter(el => el.getClientRects().length);
+  return matches.length === 1 ? matches[0] : null;
+}
+function bindingFor(pane: HTMLElement, client?: PluginClientContext) {
+  const input = visible(pane, INPUT);
+  if (!input) return null;
+  // The compact web layout removes the tab strip. Resolve this particular
+  // pane's active tab again on write, even when a different pane has focus.
+  const compactAgent = () => {
+    const workspace = window.location.pathname.match(/^\/h\/[^/]+\/workspace\/([^/]+)/)?.[1];
+    if (!workspace || !client?.workspaceLayout || pane.querySelector(TAB)) return;
+    try {
+      const { tabs, panes } = client.workspaceLayout(decodeURIComponent(workspace)).get();
+      const id = panes.find(p => pane.dataset.testid === "workspace-pane-" + p.id)?.activeTabId;
+      const tab = tabs.find(t => t.id === id && t.panelId === "paseo/agent");
+      if (typeof tab?.params.agentId === "string") return tab.params.agentId;
+    } catch { return; }
+  };
+  const agentId = visible(pane, TAB)?.dataset.testid?.slice(TAB_PREFIX.length) ?? compactAgent();
+  return agentId ? bindComposer(input, visible(pane, CHAT), agentId, compactAgent) : null;
+}
+
+// Ask the chat's copy handler to serialize Markdown without touching the clipboard.
+function markdown(target: Element) {
+  if (typeof DataTransfer === "undefined" || typeof ClipboardEvent === "undefined") return;
+  const clipboardData = new DataTransfer();
+  const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData });
+  target.dispatchEvent(event);
+  if (event.defaultPrevented) return clipboardData.getData("text/plain");
+}
+function elementOf(node: Node) { return node instanceof Element ? node : node.parentElement; }
+
+interface Selection {
+  anchor: DOMRect;
+  binding: DraftBinding;
+  kind: AnnotationKind;
   preview: string;
-  first: DomRect;
-  last: DomRect;
-  /** Where the selection's text is taken from; supplies the popup colors. */
-  anchor: DomElement;
-  composer: DomTextArea | null;
-  agentId: string | null;
+  quote: string;
+  file?: ExternalOffer;
 }
 
-function elementOf(node: DomNode | null): DomElement | null {
-  if (!node) return null;
-  return node.nodeType === ELEMENT_NODE ? (node as DomElement) : node.parentElement;
-}
-
-/**
- * The live selection, or null unless it is non-empty and both of its ends sit
- * in the same chat transcript.
- */
-function readSnapshot(ignore: DomElement): Snapshot | null {
+function readChat(client?: PluginClientContext): Selection | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const range = selection.getRangeAt(0), start = elementOf(range.startContainer);
+  const transcript = start?.closest(CHAT), pane = transcript?.closest<HTMLElement>(PANE);
+  if (!start || !pane || !transcript?.contains(range.endContainer)) return null;
+  const binding = bindingFor(pane, client);
+  if (!binding || binding.anchor !== transcript || bindingStatus(binding) !== "ready") return null;
   const preview = selection.toString().trim();
-  if (!preview) return null;
-
-  const range = selection.getRangeAt(0);
-  const start = elementOf(range.startContainer);
-  const end = elementOf(range.endContainer);
-  if (!start || !end || ignore.contains(start)) return null;
-  const transcript = start.closest(CHAT_SCROLL);
-  if (!transcript || end.closest(CHAT_SCROLL) !== transcript) return null;
-
-  const rects = range.getClientRects();
-  const bounds = range.getBoundingClientRect();
-  const first = rects.length > 0 ? rects[0]! : bounds;
-  const last = rects.length > 0 ? rects[rects.length - 1]! : bounds;
-  if (first.width === 0 && first.height === 0) return null;
-
-  return {
-    range: range.cloneRange(),
-    source: readSource(selection, range, start),
-    preview,
-    first,
-    last,
-    anchor: start,
-    composer: usableComposer(nearestUnique(transcript, COMPOSER) as DomTextArea | null),
-    agentId: agentIdOf(nearestUnique(transcript, ACTIVE_AGENT_TAB)),
-  };
-}
-
-/**
- * The first visible match walking up from `from`, stopping at its pane. Two
- * visible matches at the same level mean two chats share it: no answer beats a
- * wrong one.
- */
-function nearestUnique(from: DomElement, selector: string): DomElement | null {
-  for (let node = from.parentElement; node; node = node.parentElement) {
-    const visible = Array.from(node.querySelectorAll(selector)).filter(isVisible);
-    if (visible.length === 1) return visible[0]!;
-    if (visible.length > 1 || node.matches(PANE)) return null;
-  }
-  return null;
-}
-
-function isVisible(element: DomElement): boolean {
-  return element.getClientRects().length > 0;
-}
-
-function usableComposer(input: DomTextArea | null): DomTextArea | null {
-  return input && !input.readOnly && !input.disabled ? input : null;
-}
-
-function agentIdOf(tab: DomElement | null): string | null {
-  const testId = tab?.getAttribute("data-testid");
-  return testId?.startsWith(AGENT_TAB_PREFIX) ? testId.slice(AGENT_TAB_PREFIX.length) || null : null;
-}
-
-function readSource(selection: DomSelection, range: DomRange, start: DomElement): QuoteSource {
+  const anchor = range.getClientRects()[0] ?? range.getBoundingClientRect();
+  if (!preview || (!anchor.width && !anchor.height)) return null;
   const common = elementOf(range.commonAncestorContainer);
-  const block = common?.closest(CODE_BLOCK) ?? null;
-  const inCode = Boolean(block || common?.closest(CODE_SPAN) || common?.closest(CODE_SURFACE));
-  const code = inCode ? { language: block?.getAttribute(CODE_LANGUAGE_ATTRIBUTE) ?? null } : null;
-  return { text: hostMarkdown(start) ?? selection.toString(), code };
+  const block = common?.closest('[data-paseo-markdown-tag="pre"]');
+  const code = block || common?.closest('[data-paseo-markdown-tag="code"],[data-pmono]')
+    ? { language: block?.getAttribute("data-paseo-markdown-language") ?? null } : null;
+  const quote = formatQuote({ text: markdown(start) || selection.toString(), code });
+  return { binding, kind: "chat", anchor, quote, preview };
 }
 
-/**
- * The selection as Markdown, from the host's own copy handler.
- *
- * Assistant messages carry a copy handler that turns the selection back into
- * Markdown: lists, tables, emphasis, and fences survive. A synthetic copy event
- * with a private DataTransfer runs that handler without touching the system
- * clipboard. Selections the handler does not own come back null.
- */
-function hostMarkdown(target: DomElement): string | null {
-  if (typeof ClipboardEvent === "undefined" || typeof DataTransfer === "undefined") return null;
-  try {
-    const clipboardData = new DataTransfer();
-    const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData });
-    target.dispatchEvent(event);
-    if (!event.defaultPrevented) return null;
-    const text = clipboardData.getData("text/plain");
-    return text.trim() ? text : null;
-  } catch {
-    return null;
+type Options = {
+  owner: InstallationOwner;
+  preferences?: AnnotationPreferences;
+  language?: SettingsLanguage;
+  client?: PluginClientContext;
+  discover?: (signal: AbortSignal) => Promise<DraftHost>;
+  discoverSources?: typeof discoverSourceHost;
+};
+
+export function installSelectionBar(client: PluginClientContext, preferences: AnnotationPreferences, language: SettingsLanguage) {
+  if (typeof document === "undefined") return () => {};
+  const lifetime = new AbortController();
+  let dispose = () => {};
+  void discoverInstallationOwner({ client, signal: lifetime.signal }).then(owner => {
+    if (lifetime.signal.aborted) return;
+    const plugin = installQuoteComposer({ client, owner, preferences, language });
+    const removeSent = installSentQuotes({ owner, openFile: plugin.openFile, language });
+    dispose = () => { plugin.dispose(); removeSent(); };
+  }).catch(error => { if (!lifetime.signal.aborted) console.warn("annotation_initialization_failed", error); });
+  return () => { lifetime.abort(); dispose(); };
+}
+
+export function installQuoteComposer({ owner, preferences, client, language, discover = discoverDraftHost, discoverSources = discoverSourceHost }: Options) {
+  const lifetime = new AbortController();
+  const current = () => !lifetime.signal.aborted && currentHostId(window.location.href) === owner.hostId;
+  const locale = () => language?.getSnapshot() ?? "zh";
+  const copy = (): Copy => messages[locale()];
+  const side = client && createSideChats(client, locale);
+  const hidden = new Set<HTMLElement>();
+  const marker = crypto.randomUUID();
+  const styles = document.createElement("style");
+  styles.textContent = `[data-paseo-quote-hidden="${marker}"]{display:none!important}`;
+  document.head.append(styles);
+  let host: DraftHost | undefined;
+  let sourceHost: SourceHost | undefined;
+  let stopDrafts = () => {};
+  let stopFiles = () => {};
+  const ready = discover(lifetime.signal).then(value => {
+    if (!lifetime.signal.aborted) { host = value; stopDrafts = host.subscribe(schedule); schedule(); }
+  }).catch(reason);
+  const entriesFor = (binding: DraftBinding) => host ? readQuotes(host.read(host.key(binding.hostId, binding.agentId))) : [];
+
+  async function add(selected: Selection, attachment: QuoteAttachment, comment: string): Promise<WriteOutcome> {
+    const failure = await ready;
+    if (!host) return { kind: "not-written", reason: failure || "草稿接口不可用" };
+    const policy = await preferences?.check(selected.kind);
+    if (policy && !policy.allowed) return { kind: "not-written", reason: policy.reason };
+    const { binding, file, quote } = selected;
+    const valid = () => current() && binding.hostId === owner.hostId && (!file || (file.recipients.some(r => r === binding) &&
+      file.snapshot.origin.workspace.serverId === owner.hostId && file.validForAdd())) && (!preferences || preferences.enabled(selected.kind));
+    const item = { ...attachment.item, ...encodeAnnotation({ quote, comment }) };
+    return mutateQuotes({ host, binding, change: { kind: "add", attachment: { ...attachment, item } }, isCurrent: valid });
   }
-}
-
-// ---------------------------------------------------------------------------
-// Colors, read from the chat itself so the bar follows every theme
-
-function css([r, g, b]: Rgba, alpha = 1): string {
-  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
-}
-
-function mix(a: Rgba, b: Rgba, amount: number): Rgba {
-  return [
-    a[0] + (b[0] - a[0]) * amount,
-    a[1] + (b[1] - a[1]) * amount,
-    a[2] + (b[2] - a[2]) * amount,
-    1,
-  ];
-}
-
-function luminance([r, g, b]: Rgba): number {
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-}
-
-function applyPalette(host: DomElement, anchor: DomElement): void {
-  const style = window.getComputedStyle(anchor);
-  const candidate: Rgba = parseColor(style.color) ?? [220, 220, 220, 1];
-  let background: Rgba | null = null;
-  for (let node: DomElement | null = anchor; node && !background; node = node.parentElement) {
-    const color = parseColor(window.getComputedStyle(node).backgroundColor);
-    if (color && color[3] > 0.95) background = color;
+  async function setComment(ref: QuoteRef, comment: string): Promise<WriteOutcome> {
+    if (!host) return { kind: "not-written", reason: copy().changed };
+    const outcome = writeQuoteComment({ host, ref, comment, isCurrent: current });
+    if (outcome.kind !== "committed") return outcome;
+    try { await host.flush(); return outcome; }
+    catch (cause) { return { kind: "uncertain", reason: `保存结果未确认。${reason(cause)}` }; }
   }
-  background ??= luminance(candidate) > 0.5 ? [24, 24, 27, 1] : [250, 250, 250, 1];
-  let foreground = hasTextContrast(candidate, background) ? candidate : neutral(background);
-  const dark = luminance(background) < 0.5;
-  let surface = mix(background, foreground, dark ? 0.07 : 0.025);
-  if (contrast(foreground, surface) < 4.5) {
-    foreground = neutral(background);
-    surface = mix(background, foreground, dark ? 0.07 : 0.025);
-    if (contrast(foreground, surface) < 4.5) surface = background;
+  function remove(ref: QuoteRef) {
+    return mutateQuotes({ host: host!, binding: ref.binding, change: { kind: "remove", id: ref.id }, isCurrent: current });
   }
-  const mutedCandidate = mix(surface, foreground, 0.68);
-  const muted = contrast(mutedCandidate, surface) >= 4.5 ? mutedCandidate : foreground;
 
-  const tokens: Array<[string, string]> = [
-    ["--pq-fg", css(foreground)],
-    ["--pq-muted", css(muted)],
-    ["--pq-disabled", css(muted)],
-    ["--pq-scheme", neutral(surface) === white ? "dark" : "light"],
-    ["--pq-border", css(foreground, dark ? 0.16 : 0.14)],
-    ["--pq-hover", css(foreground, 0.09)],
-    ["--pq-bg", css(surface)],
-    ["--pq-primary-fg", css(background)],
-    ["--pq-shadow", dark ? "0 12px 32px rgba(0, 0, 0, 0.5)" : "0 12px 32px rgba(0, 0, 0, 0.16)"],
-    ["--pq-font", style.fontFamily || "system-ui, sans-serif"],
-  ];
-  for (const [name, value] of tokens) host.style.setProperty(name, value);
-}
-
-const STYLE = `
-:host{all:initial}*{box-sizing:border-box}
-.panel{font-family:var(--pq-font);font-size:13px;line-height:18px;color:var(--pq-fg);background:var(--pq-bg);color-scheme:var(--pq-scheme);border:1px solid var(--pq-border);border-radius:10px;box-shadow:var(--pq-shadow);user-select:none;-webkit-user-select:none}
-.bar{display:flex;align-items:center;gap:2px;padding:3px;max-width:calc(100vw - 16px)}
-.add-group{display:flex;align-items:center;min-width:0;border-radius:7px}
-.add-group:hover{background:var(--pq-hover)}
-[data-action="quote"]{display:block;min-width:0;padding-right:5px;overflow:hidden;text-overflow:ellipsis}
-.add-group button:hover:not(:disabled){background:transparent}
-[data-action="side"]{flex-shrink:0;max-width:46vw;overflow:hidden;text-overflow:ellipsis;display:block}
-.receiver-switch{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 28px;width:28px;align-self:stretch;color:var(--pq-muted);border-radius:7px}
-.receiver-switch:has(select:focus-visible){outline:2px solid var(--pq-muted);outline-offset:-2px}
-button:focus-visible{outline:2px solid var(--pq-fg);outline-offset:1px}
-.receiver-switch svg{pointer-events:none}
-select[data-receiver]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit}
-option{color:var(--pq-fg);background:var(--pq-bg)}
-button{appearance:none;display:inline-flex;align-items:center;gap:6px;margin:0;padding:5px 9px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
-button:hover:not(:disabled){background:var(--pq-hover)}button:disabled{opacity:1;color:var(--pq-disabled);background:transparent;cursor:default}button[hidden]{display:none}
-.editor{display:none;width:min(300px,calc(100vw - 16px));padding:4px}
-.panel[data-mode="side"] .bar{display:none}
-.panel[data-mode="side"] .editor{display:block;width:min(400px,calc(100vw - 16px));padding:10px}
-.quote{display:none;max-height:54px;overflow:hidden;padding-left:9px;border-left:2px solid var(--pq-border);color:var(--pq-muted);white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:8px}
-.panel[data-mode="side"] .quote{display:block}
-.footer{display:flex;align-items:center;justify-content:flex-end;gap:2px}.status{flex:1 1 auto;font-size:11px;color:var(--pq-muted);overflow-wrap:anywhere;padding:0 5px}.status:empty{display:none}
-.primary{background:var(--pq-fg);color:var(--pq-primary-fg)}
-.selection-status{max-width:240px;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11px;padding:0 5px;color:var(--pq-muted)} [hidden]{display:none!important}
-`;
-const MARKUP = `
-<style>${STYLE}</style>
-<div class="panel" data-mode="bar" contenteditable="false">
- <div class="bar" role="toolbar">
-  <div class="add-group"><button data-action="quote"></button><span class="receiver-switch" hidden><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><select data-receiver></select></span></div>
-  <span class="selection-status" role="status" hidden></span>
-  <button data-action="side"></button>
- </div>
- <div class="editor">
-  <div class="quote"></div><slot name="input"></slot>
-  <div class="footer"><span class="status" role="status"></span><button data-action="cancel"></button><button data-action="ask" class="primary"></button></div>
- </div>
-</div>`;
-
-type ReceiverChoice = { mode: "automatic" | "manual"; binding: StoreBinding | null };
-
-type Interaction =
- | { kind: "hidden" }
- | { kind: "external"; selection: NonNullable<ExternalSelection>; choice: ReceiverChoice }
- | { kind: "selection"; snapshot: Snapshot }
- | { kind: "side"; snapshot: Snapshot; status: "editing" | "sending"; notice: { kind: "hint" } | { kind: "error"; message: string } };
-const GAP = 8;
-function clamp(value: number, min: number, max: number): number {
- return Math.min(Math.max(value, min), Math.max(min, max));
-}
-
-/** Installs the selection bar. Returns cleanup; a no-op off the web. */
-export function installSelectionBar(client: PluginClientContext, preferences?: AnnotationPreferences, language?: SettingsLanguage): () => void {
- if (Platform.OS !== "web" || typeof document === "undefined") return () => {};
- const lifetime = new AbortController();
- let remove = () => {};
- void discoverInstallationOwner({ client, signal: lifetime.signal }).then((owner) => {
-  if (!lifetime.signal.aborted) remove = installOwnedSelectionBar(client, owner, preferences, language);
-  return undefined;
- }).catch((cause: unknown) => { if (!lifetime.signal.aborted) console.warn("annotation_initialization_failed", { cause }); });
- return () => { lifetime.abort(); remove(); };
-}
-
-function installOwnedSelectionBar(client: PluginClientContext, owner: InstallationOwner, preferences?: AnnotationPreferences, language?: SettingsLanguage): () => void {
- const quotes = installQuoteComposer({ owner, preferences });
- const removeSentQuotes = installSentQuotes({ owner });
- const host = document.createElement("div");
- host.setAttribute("data-paseo-quote", "");
- host.setAttribute("contenteditable", "true");
- host.setAttribute("aria-readonly", "true");
- for (const [property, value] of [["position", "fixed"], ["top", "0"], ["left", "0"], ["z-index", "2147483000"], ["display", "none"], ["margin", "0"], ["padding", "0"]] as const) host.style.setProperty(property, value, "important");
- const shadow = host.attachShadow({ mode: "open" });
- shadow.innerHTML = MARKUP;
- const panel = shadow.querySelector(".panel")!;
- const quotePreview = shadow.querySelector(".quote")!;
- const status = shadow.querySelector(".status")!;
- const bar = shadow.querySelector(".bar")!;
- const receiverSwitch = shadow.querySelector(".receiver-switch")!;
- const selectionStatus = shadow.querySelector(".selection-status")!;
- const receiver = shadow.querySelector("select[data-receiver]") as DomSelect;
- const button = (action: string) => shadow.querySelector(`[data-action="${action}"]`) as DomButton;
- const field = document.createElement("textarea");
- field.setAttribute("slot", "input");
- field.setAttribute("data-paseo-sidechat-question", "");
- field.setAttribute("spellcheck", "true");
- for (const [property, value] of [
-  ["all", "unset"], ["display", "block"], ["box-sizing", "border-box"], ["width", "100%"], ["min-height", "32px"], ["max-height", "160px"],
-  ["padding", "6px 9px"], ["border", "0"], ["border-radius", "7px"], ["background", "transparent"], ["color", "var(--pq-fg)"],
-  ["font-family", "var(--pq-font)"], ["font-size", "13px"], ["line-height", "20px"], ["white-space", "pre-wrap"], ["overflow-wrap", "anywhere"],
-  ["overflow-y", "auto"], ["resize", "none"], ["user-select", "text"], ["-webkit-user-select", "text"], ["cursor", "text"],
- ] as const) field.style.setProperty(property, value, "important");
- host.appendChild(field);
- document.body.appendChild(host);
- let interaction: Interaction = { kind: "hidden" };
- let pending = 0;
- let disposed = false;
- let composing = false;
- let consumedOffer: ExternalOffer | null = null;
- let externalKind: AnnotationKind | null = null;
- let externalError: string | null = null;
- const copy = () => toolbarCopy[language?.getSnapshot() ?? "en"];
-
- const place = (anchor: DomRect, prefer: "above" | "below") => {
-  const width = panel.offsetWidth;
-  const height = panel.offsetHeight;
-  const left = clamp(anchor.left + anchor.width / 2 - width / 2, GAP, window.innerWidth - width - GAP);
-  const above = anchor.top - height - GAP;
-  const below = anchor.bottom + GAP;
-  const fitsAbove = above >= GAP;
-  const fitsBelow = below + height <= window.innerHeight - GAP;
-  const top = prefer === "above" ? fitsAbove || !fitsBelow ? above : below : fitsBelow || !fitsAbove ? below : above;
-  host.style.setProperty("left", `${Math.round(left)}px`, "important");
-  host.style.setProperty("top", `${Math.round(clamp(top, GAP, window.innerHeight - height - GAP))}px`, "important");
- };
- const hide = () => { interaction = { kind: "hidden" }; host.style.setProperty("display", "none", "important"); };
- const showBar = (snapshot: Snapshot) => {
-  interaction = { kind: "selection", snapshot };
-  receiverSwitch.hidden = true;
-  button("side").hidden = typeof client.workspaceLayout !== "function";
-  panel.setAttribute("data-mode", "bar");
-  host.setAttribute("contenteditable", "true");
-  button("side").disabled = !snapshot.agentId;
-  applyPalette(host, snapshot.anchor);
-  host.style.setProperty("display", "block", "important");
-  refreshCopy(); void preferences?.refresh();
- };
- const showExternal = (selection: NonNullable<ExternalSelection>) => {
-  if (interaction.kind === "side") return;
-  const previous = interaction.kind === "external" && interaction.selection.kind === "offer" && selection.kind === "offer" && interaction.selection.offer.selectionToken === selection.offer.selectionToken ? interaction.choice : null;
-  const candidates = selection.kind === "offer" ? selection.offer.recipients : [];
-  const manual = previous?.mode === "manual" && previous.binding ? candidates.find((item) => item.hostId === previous.binding?.hostId && item.agentId === previous.binding?.agentId && item.draftKey === previous.binding?.draftKey && item.validate()) : null;
-  const choice: ReceiverChoice = previous?.mode === "manual" && (!previous.binding || manual)
-   ? { mode: "manual", binding: manual ?? null }
-   : { mode: "automatic", binding: selection.kind === "offer" ? selection.offer.preferred : null };
-  const recipient = choice.binding;
-  const sameOffer = interaction.kind === "external" && interaction.selection.kind === "offer" && selection.kind === "offer" && interaction.selection.offer === selection.offer;
-  interaction = { kind: "external", selection, choice };
-  if (!sameOffer) { externalKind = null; externalError = null; }
-  panel.setAttribute("data-mode", "bar"); button("side").hidden = true;
-  receiverSwitch.hidden = !candidates.length; receiver.innerHTML = "";
-  const placeholder = document.createElement("option"); placeholder.setAttribute("value", ""); placeholder.textContent = copy().chooseReceiver; receiver.appendChild(placeholder);
-  candidates.forEach((candidate, i) => { const option = document.createElement("option"); option.setAttribute("value", String(i)); option.textContent = candidate.label; receiver.appendChild(option); });
-  receiver.value = recipient ? String(candidates.indexOf(recipient)) : "";
-  const root = selection.kind === "offer" ? selection.offer.root : selection.root;
-  applyPalette(host, root as unknown as DomElement); host.style.setProperty("display", "block", "important");
-  refreshCopy();
-  if (selection.kind === "offer" && !sameOffer) {
-   void selection.offer.snapshot.then((snapshot) => { if (interaction.kind === "external" && interaction.selection === selection) { externalKind = snapshot.origin.kind; updatePolicy(); } }).catch((cause) => { if (interaction.kind === "external" && interaction.selection === selection) { externalError = cause instanceof Error ? cause.message : String(cause); updatePolicy(); } });
-   void preferences?.refresh();
+  function openFile(origin: ExternalOrigin) {
+    if (!current() || origin.workspace.serverId !== owner.hostId) throw new Error(copy().changed);
+    if (!client?.workspaceLayout) {
+      if (!sourceHost) throw new Error(copy().failed);
+      return sourceHost.openFile(origin);
+    }
+    const params = { path: origin.file.requestedPath, ...(origin.kind === "file" && { lineStart: origin.lineStart, lineEnd: origin.lineEnd }) };
+    client.workspaceLayout(origin.workspace.workspaceId).open({ panelId: "paseo/file", params });
   }
- };
- const changeReceiver: DomListener = () => {
-  if (interaction.kind !== "external" || interaction.selection.kind !== "offer") return;
-  interaction = { ...interaction, choice: { mode: "manual", binding: receiver.value === "" ? null : interaction.selection.offer.recipients[Number(receiver.value)] ?? null } };
-  refreshCopy();
- };
- receiver.addEventListener("change", changeReceiver);
- const updatePolicy = () => {
-  if (interaction.kind === "hidden" || interaction.kind === "side") return;
-  const kind = interaction.kind === "selection" ? "chat" : externalKind;
-  const state = preferences?.state();
-  const enabled = !preferences || (kind !== null && preferences.enabled(kind));
-  const messages = copy();
-  const problem = state?.status === "error" ? messages.settingsError(state.error) : state?.status === "loading" ? messages.settingsLoading : !enabled && kind ? messages.disabled : "";
-  const unavailable = interaction.kind === "external" ? externalError ?? (interaction.selection.kind === "unavailable" ? interaction.selection.reason : interaction.selection.offer.recipients.length ? "" : messages.noReceiver) : "";
-  selectionStatus.textContent = unavailable || problem;
-  selectionStatus.hidden = !selectionStatus.textContent;
-  button("quote").disabled = Boolean(unavailable) || !enabled || (interaction.kind === "selection" ? !interaction.snapshot.composer || !interaction.snapshot.agentId : !interaction.choice.binding);
- };
- const refreshCopy = () => {
-  const messages = copy();
-  bar.setAttribute("aria-label", messages.selection);
-  const recipient = interaction.kind === "external" ? interaction.choice.binding : null;
-  const action = recipient ? messages.addTo(recipient.label) : messages.add;
-  button("quote").textContent = action;
-  button("quote").setAttribute("aria-label", action);
-  button("quote").setAttribute("title", action);
-  const receiverLabel = recipient ? messages.receiverFor(recipient.label) : messages.receiver;
-  receiver.setAttribute("aria-label", receiverLabel);
-  receiver.setAttribute("title", receiverLabel);
-  const placeholder = receiver.querySelector('option[value=""]');
-  if (placeholder) placeholder.textContent = messages.chooseReceiver;
-  button("side").textContent = messages.side;
-  button("cancel").textContent = messages.cancel;
-  button("ask").textContent = messages.ask;
-  field.placeholder = messages.questionPlaceholder;
-  field.setAttribute("aria-label", messages.question);
-  if (interaction.kind === "side") {
-   status.textContent = interaction.notice.kind === "error" ? interaction.notice.message : messages.questionHint;
-   place(interaction.snapshot.last, "below");
-  } else {
-   updatePolicy();
-   if (interaction.kind === "selection") place(interaction.snapshot.first, "above");
-   else if (interaction.kind === "external") {
-    const selection = interaction.selection;
-    const root = selection.kind === "offer" ? selection.offer.root : selection.root;
-    const geometry = selection.kind === "offer" ? selection.offer.source.geometry() : null;
-    place(geometry?.kind === "visible" ? geometry.rects[0] : root.getBoundingClientRect(), "above");
-   }
+
+  let editor: { element: HTMLElement; ref: QuoteRef; editing: boolean; cancel(): void; position(): void } | undefined;
+  function closeEditor(focus = false) {
+    if (!editor) return;
+    const { element, ref } = editor;
+    editor = undefined;
+    element.remove();
+    if (focus && bindingStatus(ref.binding) === "ready") bindingElement(ref.binding).focus({ preventScroll: true });
   }
- };
- refreshCopy();
- const stopLanguage = language?.subscribe(refreshCopy) ?? (() => {});
- const stopPolicy = preferences?.subscribe(updatePolicy) ?? (() => {});
- const stopExternal = quotes.observeExternal((selection) => {
-  if (disposed || interaction.kind === "side") return;
-  if (selection?.kind === "offer" && selection.offer === consumedOffer) return;
-  if (selection) showExternal(selection); else if (interaction.kind === "external") hide();
- });
- const quote = () => {
-  if (interaction.kind === "external") {
-   const current = interaction;
-   if (current.selection.kind !== "offer" || !current.choice.binding) return;
-   consumedOffer = current.selection.offer; hide(); void quotes.addExternal(current.selection.offer, current.choice.binding); return;
+
+  function openEditor(binding: DraftBinding, attachment: QuoteAttachment, anchor: DOMRect, selection?: Selection) {
+    if (editor || !current() || bindingStatus(binding) !== "ready") return;
+    const { item } = attachment, decoded = decodeAnnotation(item);
+    if (decoded.kind !== "editable") return;
+    const external = decodeExternal(item);
+    const ref = { binding, id: item.id };
+    const t = copy();
+    const ask = selection?.kind === "chat" && side?.canAsk(binding.agentId);
+    const form = createReply(selection?.preview ?? external?.text ?? originalText(decoded.annotation.quote), selection ? undefined : decoded.annotation.comment);
+    const { element, root } = surface("-editor", `
+      <section class="panel editor" contenteditable="false" role="dialog" aria-label="${t.heading}">
+        <header>${ANNOTATION_ICON}${selection ? t.heading : t.edit}</header>
+        <div class="excerpt"></div><button class="expand" type="button"></button>
+        <div class="field"><slot name="reply"></slot></div>
+        <div class="status" role="status"></div>
+        <div class="footer">
+          ${selection ? "" : `<button data-action="delete">${t.remove}</button>`}
+          <button data-action="cancel">${t.cancel}</button><span class="push"></span>
+          ${ask ? `<button class="secondary" data-action="ask">${t.side}</button>` : ""}
+          <button data-action="save" class="primary">${selection ? t.add : t.save}</button>
+          <button data-action="retry" class="primary" hidden>${t.retry}</button>
+        </div>
+      </section>`);
+    const field = document.createElement("textarea");
+    field.slot = "reply";
+    field.rows = 3;
+    field.value = form.get().reply;
+    field.setAttribute("aria-label", t.reply);
+    field.setAttribute("data-paseo-quote-comment", "");
+    field.placeholder = ask ? t.sideHint : t.reply;
+    field.style.cssText = "all:unset!important;display:block!important;box-sizing:border-box!important;width:100%!important;padding:10px!important;min-height:80px!important;max-height:180px!important;overflow:auto!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;cursor:text!important;user-select:text!important;-webkit-user-select:text!important;font:14px/20px var(--quote-font)!important;color:var(--quote-fg)!important";
+    element.append(field);
+    document.body.append(element);
+    annotationPalette(element, bindingElement(binding));
+    const status = root.querySelector<HTMLElement>(".status")!;
+    const excerpt = root.querySelector<HTMLElement>(".excerpt")!;
+    const expand = root.querySelector<HTMLButtonElement>(".expand")!;
+    const action = (key: string) => root.querySelector<HTMLButtonElement>(`[data-action="${key}"]`)!;
+    excerpt.textContent = form.get().source;
+    let composing = false;
+    let sending = false;
+    let deleting = false;
+    let retry: (() => Promise<WriteOutcome>) | undefined;
+    const cancel = () => { if (!composing && !form.get().busy && !deleting) closeEditor(); };
+    const position = () => place(element, anchor, binding.pane, true);
+    editor = { element, ref, editing: !selection, cancel, position };
+    const render = () => {
+      const state = form.get(), busy = state.busy || deleting;
+      expand.hidden = !form.long();
+      expand.textContent = state.expanded ? t.collapse : t.expand;
+      excerpt.classList.toggle("short", form.long() && !state.expanded);
+      field.disabled = busy || !!retry;
+      action("cancel").disabled = busy;
+      action("save").disabled = busy || !form.canSubmit() || (!!selection && !!preferences && !preferences.enabled(selection.kind));
+      if (ask) action("ask").disabled = !form.canSubmit();
+      if (!selection) action("delete").disabled = busy;
+      for (const name of ["save", "ask", "delete"]) if (action(name)) action(name).hidden = !!retry;
+      action("retry").hidden = !retry;
+      action("retry").disabled = busy;
+      status.textContent = busy ? (sending ? t.sending : t.saving) : state.error ||
+        (ask && preferences && !preferences.enabled("chat") ? t.disabled : "");
+    };
+    form.subscribe(render);
+    render();
+    expand.onclick = () => { form.toggle(); position(); };
+    const finish = () => { if (editor?.element === element) closeEditor(!sending); };
+    async function write(command: () => Promise<WriteOutcome>) {
+      const outcome = await command();
+      if (outcome.kind === "committed") return;
+      if (outcome.kind === "uncertain") {
+        // The write might have succeeded. A retry must never recreate a sent quote.
+        const removed = deleting;
+        retry = async () => {
+          if (!host || bindingStatus(binding) !== "ready") throw new Error(t.changed);
+          await host.flush();
+          const saved = entriesFor(binding).find(entry => entry.item.id === ref.id);
+          if (removed ? saved : saved?.item.subtitle !== form.get().reply.trim()) throw new Error(t.changed);
+          return { kind: "committed" };
+        };
+      }
+      throw new Error(outcome.reason);
+    }
+    const submit = async (asQuestion = false) => {
+      if (composing || deleting || retry || form.get().busy || editor?.element !== element) return;
+      if (!asQuestion && selection && preferences && !preferences.enabled(selection.kind)) return;
+      sending = asQuestion;
+      form.setReply(field.value);
+      const done = await form.submit(async comment => {
+        if (bindingStatus(binding) !== "ready" || !current()) throw new Error(t.changed);
+        if (asQuestion && ask && selection) return side!.ask(binding.agentId, selection.quote, comment);
+        await write(() => selection ? add(selection, attachment, comment) : setComment(ref, comment));
+      });
+      if (done) finish();
+      else if (element.isConnected) position();
+    };
+    const runRemovalOrRetry = async (command: () => Promise<WriteOutcome>) => {
+      if (composing || deleting || form.get().busy) return;
+      deleting = true;
+      render();
+      try { await write(command); finish(); }
+      catch (error) { deleting = false; render(); status.textContent = reason(error); position(); }
+    };
+    action("cancel").onclick = cancel;
+    action("save").onclick = () => void submit();
+    if (ask) action("ask").onclick = () => void submit(true);
+    if (!selection) action("delete").onclick = () => void runRemovalOrRetry(() => remove(ref));
+    action("retry").onclick = () => { if (retry) void runRemovalOrRetry(retry); };
+    field.oninput = () => {
+      form.setReply(field.value);
+      field.style.setProperty("height", "80px", "important");
+      field.style.setProperty("height", `${Math.min(180, Math.max(80, field.scrollHeight))}px`, "important");
+      position();
+    };
+    field.addEventListener("compositionstart", () => { composing = true; });
+    field.addEventListener("compositionend", () => { composing = false; form.setReply(field.value); });
+    element.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (composing || event.isComposing || event.keyCode === 229) return;
+      if (event.key === "Escape") { event.preventDefault(); cancel(); }
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submit(); }
+    });
+    position();
+    field.focus({ preventScroll: true });
   }
-  if (interaction.kind !== "selection") return;
-  const snapshot = interaction.snapshot;
-  if (!snapshot.composer || !snapshot.agentId) return;
-  hide();
-  void quotes.add({ composer: snapshot.composer, anchor: snapshot.anchor, agentId: snapshot.agentId, formattedText: formatQuote(snapshot.source), preview: snapshot.preview, sourceRange: snapshot.range, openComment: true, focusComposer: false });
- };
- const openSide = () => {
-  if (interaction.kind !== "selection") return;
-  const snapshot = interaction.snapshot;
-  interaction = { kind: "side", snapshot, status: "editing", notice: { kind: "hint" } };
-  panel.setAttribute("data-mode", "side");
-  host.setAttribute("contenteditable", "true");
-  quotePreview.textContent = snapshot.preview;
-  field.value = "";
-  field.rows = 3;
-  field.readOnly = false;
-  refreshCopy();
-  button("ask").disabled = false;
-  button("cancel").disabled = false;
-  field.focus({ preventScroll: true });
- };
- const askSide = () => {
-  if (currentHostId(window.location.href) !== owner.hostId) { hide(); return; }
-  if (interaction.kind !== "side" || interaction.status !== "editing" || !interaction.snapshot.agentId || !field.value.trim()) return;
-  const current = interaction;
-  const agentId = current.snapshot.agentId;
-  if (!agentId) return;
-  interaction = { ...current, status: "sending" };
-  field.readOnly = true;
-  button("ask").disabled = true;
-  button("cancel").disabled = true;
-  void startSideChat(client.paseo, { agentId, quote: formatQuote(current.snapshot.source), question: field.value }).then((side) => {
-   if (disposed) return;
-   client.workspaceLayout(side.workspaceId).open(
-    { panelId: "paseo/agent", params: { agentId: side.agentId } },
-    { placement: { type: "beside" } },
-   );
-   hide();
-  }).catch((cause: unknown) => {
-   if (disposed) return;
-   interaction = { ...current, notice: { kind: "error", message: cause instanceof Error ? cause.message : String(cause) } };
-   field.readOnly = false;
-   button("ask").disabled = false;
-   button("cancel").disabled = false;
-   refreshCopy();
+
+  type Tray = { binding: ComposerBinding; element: HTMLElement; key: string; count: number; collapsed: boolean };
+  const trays = new Map<HTMLTextAreaElement, Tray>();
+  function renderTray(tray: Tray, entries: QuoteAttachment[]) {
+    const { binding, element } = tray;
+    const t = copy(), root = element.shadowRoot!;
+    const key = JSON.stringify([locale(), ...entries.map(e => e.item)]);
+    if (tray.key === key) return;
+    tray.key = key;
+    root.querySelector<HTMLElement>(".status")!.textContent = "";
+    if (tray.count !== entries.length) tray.collapsed = collapseQuotes(entries.length);
+    tray.count = entries.length;
+    const toggle = root.querySelector<HTMLButtonElement>(".chip")!;
+    const list = root.querySelector<HTMLElement>(".list")!;
+    const status = root.querySelector<HTMLElement>(".status")!;
+    const expand = () => {
+      list.hidden = tray.collapsed;
+      toggle.hidden = !collapseQuotes(tray.count);
+      toggle.setAttribute("aria-expanded", String(!tray.collapsed));
+      toggle.querySelector("span")!.textContent = tray.collapsed ? quoteCount(tray.count, locale()) : t.collapseList;
+    };
+    toggle.onclick = () => { tray.collapsed = !tray.collapsed; expand(); };
+    expand();
+    const scrollTop = list.scrollTop;
+    list.replaceChildren();
+    for (const entry of entries) {
+      const { item } = entry;
+      const decoded = decodeAnnotation(item);
+      const file = decodeExternal(item);
+      const line = document.createElement("div");
+      line.className = "entry";
+      line.innerHTML = `<div class="content"><div class="line"><button class="source"></button><span class="line original"></span></div>
+        <button class="comment"></button></div><button class="edit" aria-label="${t.edit}">${pencil}</button>
+        <button class="remove" aria-label="${t.remove}">${removeIcon}</button>`;
+      const source = line.querySelector<HTMLButtonElement>(".source")!;
+      const original = line.querySelector<HTMLElement>(".original")!;
+      const reply = line.querySelector<HTMLButtonElement>(".comment")!;
+      const edit = line.querySelector<HTMLButtonElement>(".edit")!;
+      const del = line.querySelector<HTMLButtonElement>(".remove")!;
+      const open = () => openEditor(binding, entry, line.getBoundingClientRect());
+      if (file) {
+        const origin = file.origin;
+        const lines = origin.kind === "file" ? ` · L${origin.lineStart}${origin.lineEnd !== origin.lineStart ? "–" + origin.lineEnd : ""}` : "";
+        source.textContent = origin.file.requestedPath.split(/[\\/]/).pop() + lines;
+        source.title = t.openFile + " · " + origin.file.requestedPath;
+        source.onclick = () => { try { openFile(origin); } catch (cause) { status.textContent = reason(cause); } };
+      } else {
+        source.textContent = t.chat;
+        source.onclick = open;
+      }
+      if (decoded.kind === "editable") {
+        original.textContent = file?.text ?? originalText(decoded.annotation.quote);
+        reply.textContent = decoded.annotation.comment || t.missing;
+        edit.onclick = reply.onclick = open;
+        original.onclick = open;
+      } else {
+        original.textContent = item.title;
+        reply.textContent = decoded.reason;
+        edit.disabled = reply.disabled = true;
+      }
+      del.onclick = async () => {
+        del.disabled = true;
+        const outcome = await remove({ binding, id: item.id });
+        del.disabled = false;
+        if (outcome.kind !== "committed") status.textContent = outcome.reason;
+      };
+      list.append(line);
+    }
+    list.scrollTop = scrollTop;
+  }
+  const concealNativePills = (binding: ComposerBinding, entries: QuoteAttachment[]) => {
+    const root = binding.input.closest('[data-testid="message-input-root"]');
+    if (!root) return;
+    const pillSelector = '[data-testid="composer-plugin-resource-attachment-pill"]';
+    for (const tray of root.querySelectorAll<HTMLElement>('[data-testid="composer-attachment-tray"]')) {
+      // In 0.22, one line wraps all chips. The measuring pass omits their test IDs.
+      const line = tray.querySelector(':scope > [data-testid="attachment-line"]');
+      const group = line?.firstElementChild;
+      if (group) {
+        const chips = Array.from(group.children);
+        for (const chip of chips) {
+          if (!(chip instanceof HTMLElement) || (!chip.matches(pillSelector) && group.getAttribute("aria-hidden") !== "true")) continue;
+          const type = chip.querySelector('[role="button"]')?.lastElementChild?.textContent;
+          if (entries.some(({ item }) => type === item.identifier && (type === `quote-${item.id}` || chip.textContent?.includes(item.title)))) hidden.add(chip);
+        }
+        if (chips.length && chips.every((chip) => chip instanceof HTMLElement && hidden.has(chip))) hidden.add(tray);
+        continue;
+      }
+      const pills = Array.from(tray.querySelectorAll<HTMLElement>(pillSelector));
+      for (const entry of entries) {
+        const matching = pills.filter((pill) => pill.textContent?.includes(entry.item.identifier));
+        if (matching.length !== 1) continue;
+        let frame = matching[0];
+        while (frame.parentElement && frame.parentElement !== tray) frame = frame.parentElement;
+        const count = frame.querySelectorAll('[data-testid$="-attachment-pill"]').length
+          + Number(frame.matches('[data-testid$="-attachment-pill"]'));
+        if (frame.parentElement === tray && count === 1) hidden.add(frame);
+      }
+      if (tray.children.length && Array.from(tray.children).every((child) => child instanceof HTMLElement && hidden.has(child))) hidden.add(tray);
+    }
+  };
+
+  let scheduled = false;
+  function schedule() {
+    if (!scheduled && !lifetime.signal.aborted) { scheduled = true; queueMicrotask(sync); }
+  }
+  function sync() {
+    scheduled = false;
+    if (lifetime.signal.aborted) return;
+    if (selected && (!current() || !selected.binding.pane.isConnected)) hide();
+    if (editor && (!current() || bindingStatus(editor.ref.binding) === "scope-changed" ||
+      (editor.editing && !editor.element.querySelector("textarea")?.disabled &&
+       !entriesFor(editor.ref.binding).some(e => e.item.id === editor?.ref.id)))) closeEditor();
+
+    const previous = new Set(hidden);
+    hidden.clear();
+    const active = new Set<HTMLTextAreaElement>();
+    if (current() && host) for (const pane of document.querySelectorAll<HTMLElement>(PANE)) {
+      const binding = bindingFor(pane, client);
+      if (!binding?.card || binding.hostId !== owner.hostId || !host.hasAgent(binding.hostId, binding.agentId)) continue;
+      const entries = entriesFor(binding);
+      if (!entries.length) continue;
+      const { input, card } = binding;
+      active.add(input);
+      let tray = trays.get(input);
+      if (!tray || tray.binding.agentId !== binding.agentId || tray.binding.anchor !== binding.anchor || tray.binding.wrapper !== binding.wrapper) {
+        tray?.element.remove();
+        const { element } = surface("-chip", `<div class="tray" contenteditable="false">
+          <button class="chip">${ANNOTATION_ICON}<span></span></button><div class="list"></div><div class="status" role="status"></div></div>`);
+        element.style.cssText = "display:block;min-width:0;max-width:100%;flex-shrink:0;align-self:stretch";
+        tray = { binding, element, key: "", count: 0, collapsed: false };
+        trays.set(input, tray);
+      }
+      if (tray.element.parentElement !== card) card.prepend(tray.element);
+      annotationPalette(tray.element, input);
+      renderTray(tray, entries);
+      concealNativePills(binding, entries);
+    }
+    for (const [input, tray] of trays) if (!active.has(input)) {
+      tray.element.remove(); trays.delete(input);
+    }
+    for (const node of previous) if (!hidden.has(node)) node.removeAttribute("data-paseo-quote-hidden");
+    for (const node of hidden) node.setAttribute("data-paseo-quote-hidden", marker);
+  }
+
+  const mounts = PANE + "," + INPUT + "," + TAB;
+  const observer = new MutationObserver(records => {
+    if (records.some(record => {
+      const el = record.target;
+      if (!(el instanceof Element) || el.closest(CHAT + ",[data-paseo-quote-chip],[data-paseo-quote-editor],[data-paseo-quote]")) return false;
+      if (el.closest('[data-testid="message-input-root"]') || el.matches(PANE + "," + TAB)) return true;
+      if (record.type === "attributes") return el === document.body;
+      return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(mounts) || node.querySelector(mounts)));
+    })) schedule();
   });
- };
- const actions: Record<string, () => void> = { quote, side: openSide, cancel: hide, ask: askSide };
- const onPanelPointerDown: DomListener = (event) => { if (event.target !== field && event.target !== receiver) event.preventDefault(); };
- const onPanelClick: DomListener = (event) => {
-  if (currentHostId(window.location.href) !== owner.hostId) { hide(); return; }
-  const target = elementOf(event.target)?.closest("button[data-action]") as DomButton | null;
-  const action = target?.getAttribute("data-action");
-  if (action && !target!.disabled) actions[action]?.();
- };
- panel.addEventListener("mousedown", onPanelPointerDown);
- panel.addEventListener("click", onPanelClick);
- const onBeforeInput: DomListener = (event) => { if (event.target !== field) event.preventDefault(); event.stopPropagation(); };
- host.addEventListener("beforeinput", onBeforeInput, true);
- const onFieldKeyDown: DomListener = (raw) => {
-  const event = raw as DomKeyboardEvent;
-  if (composing || event.isComposing || event.keyCode === 229) return;
-  if (event.key !== "Escape" && (event.key !== "Enter" || event.shiftKey || event.altKey)) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (interaction.kind === "side") { if (event.key === "Escape" && interaction.status === "editing") hide(); else if (event.key === "Enter") askSide(); }
- };
- const onHostKeyDown: DomListener = (raw) => {
-  const event = raw as DomKeyboardEvent;
-  if (event.target === field || composing || event.isComposing || event.keyCode === 229 || event.key !== "Escape") return;
-  if (interaction.kind === "selection" || interaction.kind === "external") { event.preventDefault(); event.stopPropagation(); hide(); }
- };
- const onCompositionStart: DomListener = () => { composing = true; };
- const onCompositionEnd: DomListener = () => { composing = false; };
- field.addEventListener("keydown", onFieldKeyDown);
- field.addEventListener("compositionstart", onCompositionStart);
- field.addEventListener("compositionend", onCompositionEnd);
- host.addEventListener("keydown", onHostKeyDown, true);
- const sync = () => {
-  pending = 0;
-  if (currentHostId(window.location.href) !== owner.hostId) { hide(); return; }
-  if (interaction.kind === "side") return;
-  const next = readSnapshot(host);
-  if (next) showBar(next); else if (interaction.kind === "selection") hide();
- };
- const schedule = () => { if (!pending) pending = window.setTimeout(sync, 0); };
- const inside = (event: DomEvent) => event.target !== null && host.contains(event.target);
- const onPointerDown: DomListener = (event) => {
-  if (inside(event) || interaction.kind === "hidden") return;
-  if (interaction.kind === "side" && (interaction.status === "sending" || field.value.trim())) return;
-  hide();
- };
- const onPointerUp: DomListener = (event) => { if (!inside(event)) schedule(); };
- const onKeyUp: DomListener = (raw) => { const event = raw as DomKeyboardEvent; if (event.shiftKey && !inside(event)) schedule(); };
- const onSelectionChange: DomListener = () => { if (interaction.kind === "selection" && window.getSelection()?.isCollapsed !== false) hide(); };
- const onViewportChange: DomListener = () => { if (interaction.kind === "selection") schedule(); };
- document.addEventListener("pointerdown", onPointerDown, true);
- document.addEventListener("pointerup", onPointerUp, true);
- document.addEventListener("keyup", onKeyUp, true);
- document.addEventListener("selectionchange", onSelectionChange);
- window.addEventListener("scroll", onViewportChange, true);
- window.addEventListener("resize", onViewportChange);
- window.addEventListener("popstate", schedule);
- window.addEventListener("hashchange", schedule);
- return () => {
-  disposed = true;
-  stopLanguage(); stopPolicy(); stopExternal(); receiver.removeEventListener("change", changeReceiver); quotes.dispose();
-  removeSentQuotes();
-  window.clearTimeout(pending);
-  document.removeEventListener("pointerdown", onPointerDown, true);
-  document.removeEventListener("pointerup", onPointerUp, true);
-  document.removeEventListener("keyup", onKeyUp, true);
-  document.removeEventListener("selectionchange", onSelectionChange);
-  window.removeEventListener("scroll", onViewportChange, true);
-  window.removeEventListener("resize", onViewportChange);
-  window.removeEventListener("popstate", schedule);
-  window.removeEventListener("hashchange", schedule);
-  panel.removeEventListener("mousedown", onPanelPointerDown);
-  panel.removeEventListener("click", onPanelClick);
-  field.removeEventListener("keydown", onFieldKeyDown);
-  field.removeEventListener("compositionstart", onCompositionStart);
-  field.removeEventListener("compositionend", onCompositionEnd);
-  host.removeEventListener("beforeinput", onBeforeInput, true);
-  host.removeEventListener("keydown", onHostKeyDown, true);
-  host.remove();
- };
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-testid", "class", "style", "disabled", "readonly"] });
+
+  const bar = surface("", `<div class="panel bar" role="toolbar" contenteditable="false">
+    <button data-action="quote">${ANNOTATION_ICON}<span class="label"></span></button>
+    <div class="switch">⌄<select data-receiver></select></div>
+    <span class="status" role="status"></span></div>`);
+  const quote = bar.root.querySelector<HTMLButtonElement>("button")!;
+  const receiver = bar.root.querySelector<HTMLSelectElement>("select")!;
+  const status = bar.root.querySelector<HTMLElement>(".status")!;
+  let selected: Selection | undefined;
+  const hide = () => { bar.element.remove(); selected = undefined; };
+  const update = () => {
+    if (!selected) return;
+    const { binding, kind, file, anchor } = selected;
+    const t = copy();
+    const state = preferences?.state();
+    const enabled = !preferences || preferences.enabled(kind);
+    quote.disabled = !enabled && !(kind === "chat" && side?.canAsk(binding.agentId));
+    status.textContent = !quote.disabled ? "" : state?.status === "loading" ? t.loading : state?.status === "error" ? state.error : t.disabledKind;
+    const title = "label" in binding ? `${t.to} ${binding.label}` : t.quote;
+    quote.querySelector(".label")!.textContent = title;
+    quote.title = title;
+    receiver.parentElement!.hidden = !file || file.recipients.length < 2;
+    receiver.title = t.receiver;
+    receiver.setAttribute("aria-label", t.receiver);
+    place(bar.element, anchor, binding.pane);
+  };
+  function show(next: Selection) {
+    if (editor || !current()) return;
+    selected = next;
+    if (next.file) {
+      receiver.replaceChildren(...next.file.recipients.map((recipient, i) => {
+        const option = document.createElement("option");
+        option.value = String(i); option.textContent = recipient.label; option.selected = recipient === next.binding;
+        return option;
+      }));
+    }
+    document.body.append(bar.element);
+    annotationPalette(bar.element, bindingElement(next.binding));
+    update();
+    void preferences?.refresh();
+  }
+  receiver.onchange = () => {
+    if (!selected?.file) return;
+    selected.binding = selected.file.recipients[Number(receiver.value)]!;
+    update();
+  };
+  bar.element.addEventListener("mousedown", event => { if (!event.composedPath().includes(receiver)) event.preventDefault(); });
+  quote.onclick = () => {
+    if (!selected || !current()) return;
+    const next = selected;
+    const { binding, file } = next;
+    if (file && !file.validForAdd()) { hide(); return; }
+    const attachment = makeQuote(next.quote, file?.snapshot.title ?? next.preview, window.location.href);
+    if (file) {
+      const encoded = encodeExternal(file.snapshot, window.location.href);
+      attachment.item.url = encoded.url;
+      attachment.item.title = file.snapshot.title.slice(0, 128);
+      attachment.item.text = next.quote = encoded.text;
+    }
+    hide();
+    window.getSelection()?.removeAllRanges();
+    openEditor(binding, attachment, next.anchor, next);
+  };
+  function showFile(value: ExternalSelection) {
+    if (editor || !current()) return;
+    if (!value) { if (selected?.file) hide(); return; }
+    if (value.kind === "offer" && value.offer.preferred) {
+      const file = value.offer;
+      const binding = value.offer.preferred;
+      show({ anchor: file.anchor, binding, file, preview: file.snapshot.text, kind: file.snapshot.origin.kind, quote: file.snapshot.text });
+      return;
+    }
+    hide();
+    const root = value.kind === "offer" ? value.offer.root : value.root;
+    document.body.append(bar.element);
+    annotationPalette(bar.element, root);
+    quote.disabled = true;
+    quote.querySelector(".label")!.textContent = copy().quote;
+    receiver.parentElement!.hidden = true;
+    status.textContent = value.kind === "offer" ? copy().noChat : value.reason;
+    place(bar.element, root.getBoundingClientRect(), root);
+  }
+  void discoverSources({ owner, signal: lifetime.signal }).then(sources => {
+    if (lifetime.signal.aborted) { sources.dispose(); return; }
+    sourceHost = sources;
+    stopFiles = sources.observe(showFile);
+  }).catch(error => { if (!lifetime.signal.aborted && client) console.warn("quote_file_selection_unavailable", error); });
+
+  let pending = 0;
+  const select = (event: Event) => {
+    if (editor || !current() || event.composedPath().includes(bar.element)) return;
+    if (event instanceof window.KeyboardEvent && event.key === "Escape") { hide(); return; }
+    if (!(event.target instanceof Element) || !event.target.closest(CHAT)) return;
+    if (!pending) pending = window.setTimeout(() => {
+      pending = 0;
+      if (editor || !current()) return;
+      const next = readChat(client);
+      if (next) show(next); else hide();
+    }, 0);
+  };
+  const outside = (event: PointerEvent) => {
+    if (editor && !event.composedPath().includes(editor.element)) editor.cancel();
+    if (!event.composedPath().includes(bar.element)) hide();
+  };
+  const viewport = () => { hide(); editor?.position(); schedule(); };
+  const scroll = () => { if (selected) hide(); };
+  document.addEventListener("pointerup", select, true);
+  document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("keyup", select, true);
+  window.addEventListener("popstate", viewport);
+  window.addEventListener("resize", viewport);
+  window.addEventListener("scroll", scroll, true);
+  const unsubscribe = preferences?.subscribe(update);
+  const stopLanguage = language?.subscribe(() => { update(); schedule(); });
+  return {
+    openFile,
+    dispose() {
+      lifetime.abort(); observer.disconnect(); stopDrafts(); stopFiles(); sourceHost?.dispose(); unsubscribe?.(); stopLanguage?.();
+      window.clearTimeout(pending);
+      document.removeEventListener("pointerup", select, true);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keyup", select, true);
+      window.removeEventListener("popstate", viewport);
+      window.removeEventListener("resize", viewport);
+      window.removeEventListener("scroll", scroll, true);
+      hide(); closeEditor(); styles.remove();
+      for (const tray of trays.values()) tray.element.remove();
+      for (const node of hidden) node.removeAttribute("data-paseo-quote-hidden");
+    },
+  };
 }

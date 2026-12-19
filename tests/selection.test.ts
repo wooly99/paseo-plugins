@@ -1,290 +1,196 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
-import { compileFunction } from "node:vm";
 import { test } from "node:test";
-import { build } from "esbuild";
-import { z } from "zod";
-import { installQuoteComposer } from "../client/quote-composer";
-import * as draftBridge from "../client/host-draft-bridge";
-import { readQuotes, type DraftHost, type InstallationOwner } from "../client/host-draft-bridge";
-import { nativeHost } from "./native-host";
+import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { installQuoteComposer } from "../client/web";
+import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
+import type { ExternalSelection } from "../client/host-source-bridge";
 import { fixtureOwner, setup, settle } from "./dom";
-import type { AnnotationPreferences } from "../client/annotation-preferences";
+import { nativeHost } from "./native-host";
 
-const bundled = build({ entryPoints: [fileURLToPath(new URL("../client/web.ts", import.meta.url))], bundle: true, write: false, platform: "node", format: "cjs", external: ["react-native", "./quote-composer", "./host-draft-bridge"] });
-async function selectionBar(host: DraftHost, discoverOwner: (input: { signal: AbortSignal }) => Promise<InstallationOwner> = async () => fixtureOwner) {
-  const result = await bundled;
-  const module = { exports: {} };
-  const nativeRequire = createRequire(import.meta.url);
-  compileFunction(result.outputFiles[0].text, ["require", "module", "exports"])((name: string) => {
-    if (name === "react-native") return { Platform: { OS: "web" } };
-    if (name === "./quote-composer") return { installQuoteComposer: (options: Parameters<typeof installQuoteComposer>[0]) => installQuoteComposer({ ...options, discover: async () => host }) };
-    if (name === "./host-draft-bridge") return { ...draftBridge, discoverInstallationOwner: discoverOwner };
-    return nativeRequire(name);
-  }, module, module.exports);
-  return z.object({ installSelectionBar: z.custom<(client: { paseo: unknown; workspaceLayout?: (workspaceId: string) => unknown }, preferences?: AnnotationPreferences) => () => void>((value) => typeof value === "function") }).parse(module.exports).installSelectionBar;
+async function fixture(options: { client?: unknown; control?: (host: DraftHost) => DraftHost } = {}) {
+  const { host, resolveKeyboardFocusScope, converter } = await nativeHost();
+  const { binding, anchor, input, dom, wrapper } = setup();
+  const win = dom.window, doc = win.document;
+  const key = host.key(binding.hostId, binding.agentId);
+  const other = { kind: "workspace_file", path: "README.md", selection: { kind: "whole_file" } };
+  host.save(key, { text: "保留正文", attachments: [other] });
+  let fileSelection: (selection: ExternalSelection) => void;
+  const plugin = installQuoteComposer({
+    owner: fixtureOwner, client: options.client as PluginClientContext,
+    discover: async () => options.control?.(host) ?? host,
+    discoverSources: async () => ({
+      observe(listener) { fileSelection = listener; return () => {}; }, dispose() {}, openFile() {},
+    }),
+  });
+  await settle();
+  const rect = new win.DOMRect(120, 118, 180, 20);
+  win.Range.prototype.getClientRects = () => Object.assign([rect], { item: () => rect });
+  win.Range.prototype.getBoundingClientRect = () => rect;
+  const toolbar = () => doc.querySelector("[data-paseo-quote]")!.shadowRoot!;
+  const tray = () => wrapper.querySelector("[data-paseo-quote-chip]")!.shadowRoot!;
+  const editor = () => doc.querySelector("[data-paseo-quote-editor]");
+  const action = (name: string) => editor()!.shadowRoot!.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
+  const field = () => editor()!.querySelector("textarea")!;
+  const type = (value: string) => { field().value = value; field().dispatchEvent(new win.Event("input", { bubbles: true })); };
+  const press = (key: string, options = {}) => field().dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true, ...options }));
+  const clickQuote = () => toolbar().querySelector<HTMLButtonElement>('[data-action="quote"]')!.click();
+  const select = async (text: string) => {
+    anchor.textContent = text;
+    const range = doc.createRange(); range.selectNodeContents(anchor);
+    win.getSelection()!.removeAllRanges(); win.getSelection()!.addRange(range);
+    anchor.dispatchEvent(new win.Event("pointerup", { bubbles: true })); await settle();
+    assert.deepEqual(Array.from(toolbar().querySelectorAll("button")).map(button => button.textContent), ["引用"]);
+    clickQuote();
+  };
+  const reply = async (quote: string, comment: string, destination = "save") => {
+    await select(quote); type(comment); action(destination).click(); await settle();
+    assert.equal(editor(), null);
+  };
+  const dispose = async () => { plugin.dispose(); await host.flush(); win.close(); };
+  const draft = () => host.read(key)!;
+  const notes = () => readQuotes(draft());
+  const offer = (selection: ExternalSelection) => fileSelection(selection);
+  return { host, key, binding, input, anchor, win, doc, tray, editor, field, action, type, press, select, reply,
+    notes, draft, dispose, resolveKeyboardFocusScope, converter, other, offer, rect, clickQuote };
 }
 
-test("two installed toolbars follow their host route and preferences without reinstalling", async () => {
-  const { host } = await nativeHost();
-  const { dom, anchor } = setup();
-  const secondOwner = draftBridge.installationOwnerSchema.parse({ hostId: "second-host" });
-  const values = { chat: false, file: true, markdown: true };
-  const disabled: AnnotationPreferences = { state: () => ({ status: "ready", values }), refresh: async () => {}, accept() {}, enabled: (kind) => values[kind], check: async () => ({ allowed: false, reason: "disabled" }), subscribe: () => () => {}, dispose() {} };
-  const first = (await selectionBar(host))({ paseo: {} });
-  const second = (await selectionBar(host, async () => secondOwner))({ paseo: {} }, disabled);
+test("统一回复框只在确认后加入草稿，输入法、取消和点到外部都不会误发", async () => {
+  const f = await fixture();
   try {
-    await settle();
-    const rect = new dom.window.DOMRect(100, 100, 100, 20);
-    dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: () => rect });
-    dom.window.Range.prototype.getBoundingClientRect = () => rect;
-    const range = dom.window.document.createRange(); range.selectNodeContents(anchor); dom.window.getSelection()?.addRange(range);
-    const visible = () => [...dom.window.document.querySelectorAll<HTMLElement>("[data-paseo-quote]")].filter((element) => element.style.display !== "none");
-    anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
-    assert.equal(visible().length, 1);
-    assert.equal(visible()[0].shadowRoot?.querySelector<HTMLButtonElement>('[data-action="quote"]')?.disabled, false);
-    assert.equal(visible()[0].shadowRoot?.querySelector<HTMLButtonElement>('[data-action="side"]')?.hidden, true);
-    dom.window.history.replaceState({}, "", "/h/second-host/workspace/workspace-one");
-    dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
-    anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
-    assert.equal(visible().length, 1);
-    assert.equal(visible()[0].shadowRoot?.querySelector<HTMLButtonElement>('[data-action="quote"]')?.disabled, true);
-    first(); await settle(); assert.equal(visible().length, 1);
-  } finally { second(); first(); await host.flush(); dom.window.close(); }
+    await f.select("待引用内容");
+    assert.equal(f.action("save").disabled, true);
+    assert.equal(f.resolveKeyboardFocusScope({ target: f.field(), commandCenterOpen: false }), "editable");
+    f.type("输入法");
+    f.field().dispatchEvent(new f.win.CompositionEvent("compositionstart"));
+    f.press("Enter", { ctrlKey: true }); f.press("Escape"); f.action("save").click();
+    f.field().dispatchEvent(new f.win.CompositionEvent("compositionend"));
+    f.press("Enter", { isComposing: true, ctrlKey: true }); f.press("Enter");
+    assert.ok(f.editor());
+    f.press("Escape");
+    assert.equal(f.editor(), null);
+    await f.select("另一段内容"); f.type("未提交");
+    f.input.dispatchEvent(new f.win.Event("pointerdown", { bubbles: true }));
+    assert.equal(f.editor(), null);
+    assert.deepEqual(f.draft(), { text: "保留正文", attachments: [f.other] });
+    await f.select("最终选文"); f.type("统一处理"); f.press("Enter", { ctrlKey: true }); await settle();
+    assert.equal(f.notes()[0].item.text, "> 最终选文\n\n统一处理");
+    assert.equal(f.doc.querySelector("[data-paseo-quote-source]"), null);
+  } finally { await f.dispose(); }
 });
 
-test("unload before installation discovery resolves cannot install DOM effects", async () => {
-  const { host } = await nativeHost();
-  const { dom } = setup();
-  let resolveOwner: ((owner: InstallationOwner) => void) | undefined;
-  let startup: AbortSignal | undefined;
-  const install = await selectionBar(host, ({ signal }) => { startup = signal; return new Promise((resolve) => { resolveOwner = resolve; }); });
-  const cleanup = install({ paseo: {} });
-  cleanup(); assert.equal(startup?.aborted, true);
-  resolveOwner?.(fixtureOwner); await settle();
-  assert.equal(dom.window.document.querySelector("[data-paseo-quote],[data-paseo-quote-chip],[data-paseo-sent-quotes]"), null);
-  await host.flush(); dom.window.close();
+test("卡片一两条展开、第三条折叠；编辑和删除按 ID，不修改正文和其他附件", async () => {
+  const f = await fixture();
+  try {
+    await f.reply("相同原文", "第一条");
+    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
+    await f.reply("相同原文", "第二条");
+    assert.equal(f.tray().querySelectorAll(".entry").length, 2);
+    const second = f.notes()[1];
+    const edit = () => f.tray().querySelector<HTMLButtonElement>(".edit")!.click();
+    edit(); f.type("临时文字"); f.press("Escape"); assert.equal(f.notes()[0].item.subtitle, "第一条");
+    edit(); f.type("改成十分钟\n请同步文档"); f.action("save").click(); await settle();
+    assert.equal(f.notes()[0].item.text, "> 相同原文\n\n改成十分钟\n请同步文档");
+    assert.deepEqual(f.notes()[1], second);
+    await f.reply("第三段", "第三条");
+    const chip = f.tray().querySelector<HTMLButtonElement>(".chip")!;
+    assert.equal(chip.textContent, "3 条引用");
+    assert.equal(chip.getAttribute("aria-expanded"), "false");
+    chip.click();
+    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
+    f.tray().querySelector<HTMLButtonElement>(".remove")!.click(); await settle();
+    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
+    assert.deepEqual(f.notes()[0], second);
+    edit(); f.action("delete").click(); await settle();
+    assert.equal(f.notes().length, 1);
+    assert.equal(f.draft().text, "保留正文"); assert.deepEqual(f.draft().attachments[0], f.other);
+  } finally { await f.dispose(); }
 });
 
-test("侧边提问在同一工作区的右侧窗格打开原生子 Agent", async () => {
-  const { host } = await nativeHost();
-  const { dom, anchor } = setup();
+test("窄窗没有标签栏时按当前窗格接收，切换标签后旧回复不能写入", async () => {
+  let agentId = "agent-one";
+  const f = await fixture({ client: { workspaceLayout: () => ({ get: () => ({
+    tabs: [{ panelId: "paseo/agent", id: "active", params: { agentId } }],
+    panes: [{ id: "one", activeTabId: "active" }],
+  }) }), paseo: { agents: { ref: () => ({}) } } } });
+  try {
+    f.doc.querySelector('[aria-selected="true"]')!.remove();
+    await f.reply("窄窗选区", "写入当前草稿");
+    await f.select("准备切换对话");
+    f.type("不要写到另一条对话中");
+    agentId = "agent-two";
+    f.action("save").click(); await settle();
+    assert.equal(f.notes().length, 1);
+    assert.equal(f.notes()[0].item.subtitle, "写入当前草稿");
+  } finally { await f.dispose(); }
+});
+
+test("未确认的保存只重试持久化，已发送的引用不会被恢复", async () => {
+  let fail = true;
+  const f = await fixture({ control: host => ({ ...host, async flush() { if (fail) throw new Error("disk"); await host.flush(); } }) });
+  try {
+    await f.select("原文"); f.type("我的回复"); f.action("save").click(); await settle();
+    assert.equal(f.field().disabled, true);
+    assert.equal(f.notes().length, 1);
+    f.host.save(f.key, { text: "", attachments: [] });
+    fail = false; f.action("retry").click(); await settle();
+    assert.equal(f.notes().length, 0);
+    assert.match(f.editor()!.shadowRoot!.querySelector(".status")!.textContent, /已变化/);
+  } finally { await f.dispose(); }
+});
+
+test("文件选区保存多个区块，点击文件名将行范围交给 Paseo", async () => {
   const opened: unknown[] = [];
-  const parent = { refresh: async () => ({ agent: { workspaceId: "ws", provider: "codex" } }), timeline: { refetch: async () => ({ entries: [] }) } };
-  const cleanup = (await selectionBar(host))({
-    paseo: {
-      agents: { ref: () => parent },
-      workspaces: { ref: () => ({ agents: { create: async () => ({ id: "child" }) } }) },
-    },
-    workspaceLayout: (workspaceId) => ({ open: (...args: unknown[]) => opened.push([workspaceId, ...args]) }),
-  });
+  const f = await fixture({ client: { workspaceLayout: (ws: string) => ({ open: (panel: unknown) => opened.push([ws, panel]) }) } });
+  const recipient: StoreBinding = { ...f.binding, kind: "store", draftKey: f.key, label: "主会话", validate: () => true };
   try {
-    await settle();
-    const rect = new dom.window.DOMRect(100, 100, 100, 20);
-    dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: () => rect });
-    dom.window.Range.prototype.getBoundingClientRect = () => rect;
-    const range = dom.window.document.createRange(); range.selectNodeContents(anchor); dom.window.getSelection()?.addRange(range);
-    anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
-    const toolbar = dom.window.document.querySelector("[data-paseo-quote]")!;
-    const side = toolbar.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="side"]')!;
-    assert.equal(side.hidden, false);
-    side.click();
-    toolbar.querySelector("textarea")!.value = "解释一下";
-    toolbar.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="ask"]')!.click(); await settle();
-    assert.deepEqual(opened, [["ws", { panelId: "paseo/agent", params: { agentId: "child" } }, { placement: { type: "beside" } }]]);
-  } finally { cleanup(); await host.flush(); dom.window.close(); }
+    for (const lineStart of [3, 22]) {
+      f.offer({ kind: "offer", offer: { root: f.anchor, anchor: f.rect, recipients: [recipient], preferred: recipient,
+        snapshot: { text: "  const value = 1;", title: "example.ts:" + lineStart, origin: {
+          workspace: { workspaceId: "ws", serverId: fixtureOwner.hostId }, file: { requestedPath: "src/example.ts" },
+          kind: "file", lineStart, lineEnd: lineStart + 1 } }, validForAdd: () => true } });
+      f.clickQuote(); f.type("修改第 " + lineStart + " 行"); f.action("save").click(); await settle();
+    }
+    assert.equal(f.notes().length, 2);
+    assert.match(f.notes()[1].item.text, /  const value = 1;\n\n修改第 22 行/);
+    f.tray().querySelectorAll<HTMLButtonElement>(".source")[1].click();
+    assert.deepEqual(opened, [["ws", { panelId: "paseo/file", params: { path: "src/example.ts", lineStart: 22, lineEnd: 23 } }]]);
+  } finally { await f.dispose(); }
 });
 
-test("两文字入口立即添加、紧凑评论、连续输入，Enter/Esc/IME 不发送 Agent", async () => {
-  const { host, resolveKeyboardFocusScope } = await nativeHost();
-  const { dom, input, anchor, binding } = setup();
-  const install = await selectionBar(host);
-  let sent = 0;
-  const cleanup = install({ paseo: { agents: { ref: () => ({ send: () => { sent += 1; } }) } }, workspaceLayout: () => ({}) });
-  await settle();
-  const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
-  dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
-  dom.window.Range.prototype.getBoundingClientRect = () => rect;
-  const range = dom.window.document.createRange();
-  range.selectNodeContents(anchor);
-  dom.window.getSelection()?.addRange(range);
-  anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
-  await settle();
-  const toolbar = dom.window.document.querySelector("[data-paseo-quote]");
-  const shadow = toolbar?.shadowRoot;
-  assert.deepEqual(Array.from(shadow?.querySelectorAll(".bar button") ?? []).map((button) => button.textContent), ["Add to chat", "Ask in side pane"]);
-  assert.equal(shadow?.querySelector('[data-action="reply"],[data-action="send"],[data-action="copy"]'), null);
-  const quote = shadow?.querySelector('[data-action="quote"]');
-  if (!(quote instanceof dom.window.HTMLButtonElement)) throw new Error("Missing add action");
-  quote.click();
-  quote.click();
-  const popup = dom.window.document.querySelector("[data-paseo-quote-editor]");
-  const field = popup?.querySelector("textarea");
-  if (!(field instanceof dom.window.HTMLTextAreaElement)) throw new Error("Missing comment field");
-  assert.equal(field.placeholder, "添加评论...");
-  assert.equal(field.rows, 1);
-  assert.equal(popup?.getAttribute("style")?.includes("width: 294px"), true);
-  assert.equal(dom.window.document.activeElement, field);
-  field.value = "添加完成前输入";
-  field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  await settle();
-  const key = host.key(binding.hostId, binding.agentId);
-  assert.equal(readQuotes(host.read(key)).length, 1);
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, "添加完成前输入");
-  assert.equal(dom.window.document.activeElement, field);
-  const nativeScopes: unknown[] = [];
-  dom.window.addEventListener("keydown", (event) => nativeScopes.push(resolveKeyboardFocusScope({ target: event.target, commandCenterOpen: false })), true);
-  const keydown = (key: string, options: KeyboardEventInit = {}) => {
-    const event = new dom.window.KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true, ...options });
-    field.dispatchEvent(event);
-    return event;
+test("同主对话复用已打开侧聊，按主对话隔离、追问排队，关闭后新建，侧聊不能递归", async () => {
+  const sent: unknown[] = [], prompts: string[] = [], placements: unknown[] = [];
+  const tabs = [{ panelId: "paseo/agent", params: { agentId: "agent-one" }, id: "main", paneId: "left" }];
+  const layout = {
+    get: () => ({ tabs, panes: [{ kind: "main" }] }), focus() {},
+    open(target: typeof tabs[number], options: unknown) { tabs.push({ ...target, id: "side" }); placements.push(options); },
   };
-  field.dispatchEvent(new dom.window.CompositionEvent("compositionstart", { bubbles: true }));
-  assert.equal(keydown("Enter", { isComposing: true }).defaultPrevented, false);
-  assert.equal(keydown("Escape", { keyCode: 229 }).defaultPrevented, false);
-  assert.equal(popup?.isConnected, true);
-  field.dispatchEvent(new dom.window.CompositionEvent("compositionend", { bubbles: true }));
-  assert.equal(keydown("Enter", { shiftKey: true }).defaultPrevented, false);
-  for (const text of ["最新", "最新连续输入", "最新连续输入\n最后一个字"]) {
-    field.value = text;
-    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  }
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, "最新连续输入\n最后一个字");
-  assert.equal(keydown("Enter").defaultPrevented, true);
-  await settle();
-  assert.equal(popup?.isConnected, false);
-  assert.equal(input.value, "");
-  assert.equal(sent, 0);
-  assert.deepEqual(nativeScopes, ["editable", "editable", "editable", "editable"]);
-  cleanup();
-  await host.flush();
-  dom.window.close();
-});
-
-test("评论保存失败保留文本并重试同 ID，完成按钮 Escape 的 native capture 为 editable", async () => {
-  const { host, resolveKeyboardFocusScope } = await nativeHost();
-  const { dom, anchor, binding } = setup();
-  let fail = false;
-  let failSession = false;
-  const controlled: DraftHost = {
-    ...host,
-    hasAgent(hostId, agentId) { if (failSession) throw new Error("fixture session schema"); return host.hasAgent(hostId, agentId); },
-    flush: async () => { if (fail) throw new Error("fixture disk"); await host.flush(); },
+  const client = {
+    workspaceLayout: () => layout,
+    paseo: {
+      agents: { ref: (id: string) => ({
+        current: () => ({ workspaceId: "ws", provider: "codex" }),
+        timeline: { refetch: async () => ({ entries: [] }) },
+        send: async (...args: unknown[]) => { sent.push([id, ...args]); },
+      }) },
+      workspaces: { ref: () => ({ agents: { create: async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return { id: "child-" + prompts.length }; } } }) },
+    },
   };
-  const cleanup = (await selectionBar(controlled))({ paseo: {} });
-  await settle();
-  const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
-  dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
-  dom.window.Range.prototype.getBoundingClientRect = () => rect;
-  const range = dom.window.document.createRange();
-  range.selectNodeContents(anchor);
-  dom.window.getSelection()?.addRange(range);
-  anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
-  await settle();
-  const toolbar = dom.window.document.querySelector("[data-paseo-quote]");
-  const add = toolbar?.shadowRoot?.querySelector('[data-action="quote"]');
-  if (!(add instanceof dom.window.HTMLButtonElement)) throw new Error("Missing add action");
-  add.click();
-  await settle();
-  const popup = dom.window.document.querySelector("[data-paseo-quote-editor]");
-  const field = popup?.querySelector("textarea");
-  if (!(field instanceof dom.window.HTMLTextAreaElement)) throw new Error("Missing comment field");
-  const key = host.key(binding.hostId, binding.agentId);
-  const id = readQuotes(host.read(key))[0].item.id;
-  failSession = true;
-  field.value = "会话接口失败的文本";
-  field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  await settle();
-  assert.match(popup?.shadowRoot?.querySelector(".status")?.textContent ?? "", /fixture session schema/);
-  assert.equal(field.value, "会话接口失败的文本");
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, undefined);
-  failSession = false;
-  fail = true;
-  field.value = "持久保存失败的文本";
-  field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-  await settle();
-  assert.match(popup?.shadowRoot?.querySelector(".status")?.textContent ?? "", /持久保存未确认/);
-  assert.equal(field.value, "持久保存失败的文本");
-  assert.equal(readQuotes(host.read(key))[0].item.id, id);
-  fail = false;
-  const retry = popup?.shadowRoot?.querySelector('[data-action="retry"]');
-  if (!(retry instanceof dom.window.HTMLButtonElement)) throw new Error("Missing retry");
-  retry.click();
-  await settle();
-  assert.equal(readQuotes(host.read(key)).length, 1);
-  assert.equal(readQuotes(host.read(key))[0].item.id, id);
-  const finish = popup?.shadowRoot?.querySelector('[data-action="finish"]');
-  if (!(finish instanceof dom.window.HTMLButtonElement)) throw new Error("Missing finish action");
-  let nativeScope: unknown;
-  dom.window.addEventListener("keydown", (event) => { nativeScope = resolveKeyboardFocusScope({ target: event.target, commandCenterOpen: false }); }, true);
-  finish.focus();
-  finish.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-  assert.equal(nativeScope, "editable");
-  await settle();
-  assert.equal(readQuotes(host.read(key))[0].item.subtitle, "持久保存失败的文本");
-  cleanup();
-  await host.flush();
-  dom.window.close();
-});
-
-test("选区按钮的 Escape 不打断 Agent，失焦和 Escape 完成后保留同一注释", async () => {
-  const { host, resolveKeyboardFocusScope } = await nativeHost();
-  const { dom, input, anchor, binding } = setup();
-  const cleanup = (await selectionBar(host))({ paseo: {}, workspaceLayout: () => ({}) });
-  await settle();
-  const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
-  dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
-  dom.window.Range.prototype.getBoundingClientRect = () => rect;
-  const show = async () => {
-    const range = dom.window.document.createRange();
-    range.selectNodeContents(anchor);
-    dom.window.getSelection()?.removeAllRanges();
-    dom.window.getSelection()?.addRange(range);
-    anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
-    await settle();
-  };
-  const nativeScopes: unknown[] = [];
-  let interrupts = 0;
-  dom.window.addEventListener("keydown", (event) => {
-    const scope = resolveKeyboardFocusScope({ target: event.target, commandCenterOpen: false });
-    nativeScopes.push(scope);
-    if (event.key === "Escape" && (scope === "other" || scope === "message-input")) interrupts += 1;
-  }, true);
-  for (const action of ["quote", "side"]) {
-    await show();
-    const popup = dom.window.document.querySelector("[data-paseo-quote]");
-    const button = popup?.shadowRoot?.querySelector(`[data-action="${action}"]`);
-    if (!(button instanceof dom.window.HTMLButtonElement)) throw new Error("Missing selection action");
-    button.focus();
-    button.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-    assert.equal(popup?.getAttribute("style")?.includes("display: none"), true);
-  }
-  for (const completion of ["blur", "Escape"]) {
-    await show();
-    const toolbar = dom.window.document.querySelector("[data-paseo-quote]");
-    const add = toolbar?.shadowRoot?.querySelector('[data-action="quote"]');
-    if (!(add instanceof dom.window.HTMLButtonElement)) throw new Error("Missing add action");
-    add.click();
-    await settle();
-    const popup = dom.window.document.querySelector("[data-paseo-quote-editor]");
-    const field = popup?.querySelector("textarea");
-    if (!(field instanceof dom.window.HTMLTextAreaElement)) throw new Error("Missing comment field");
-    const key = host.key(binding.hostId, binding.agentId);
-    const quote = readQuotes(host.read(key)).at(-1);
-    if (!quote) throw new Error("Missing added quote");
-    field.value = `完成方式 ${completion}`;
-    field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    if (completion === "blur") input.focus();
-    else field.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
-    await settle();
-    assert.equal(popup?.isConnected, completion === "blur");
-    assert.equal(readQuotes(host.read(key)).find((entry) => entry.item.id === quote.item.id)?.item.subtitle, `完成方式 ${completion}`);
-  }
-  assert.equal(interrupts, 0);
-  assert.deepEqual(nativeScopes, ["editable", "editable", "editable"]);
-  assert.equal(input.value, "");
-  cleanup();
-  await host.flush();
-  dom.window.close();
+  const f = await fixture({ client });
+  try {
+    await f.reply("缓存时间", "怎么定？", "ask");
+    await f.reply("刷新机制", "怎么做？", "ask");
+    assert.deepEqual(placements, [{ placement: { type: "split", paneId: "left", side: "right", size: 0.35 } }]);
+    assert.deepEqual(sent, [["child-1", "> 刷新机制\n\n怎么做？", { activeTurnBehavior: "queue" }]]);
+    assert.equal(f.notes().length, 0);
+    const tab = f.doc.querySelector('[aria-selected="true"]')!;
+    tab.setAttribute("data-testid", "workspace-tab-agent_child-1");
+    await f.select("侧聊回答"); assert.equal(f.action("ask"), null);
+    f.press("Escape");
+    tab.setAttribute("data-testid", "workspace-tab-agent_agent-two");
+    await f.reply("另一个主对话", "新问题", "ask");
+    tabs.splice(1, 1);
+    tab.setAttribute("data-testid", "workspace-tab-agent_agent-one");
+    await f.reply("关闭后重开", "再提问", "ask");
+    assert.deepEqual(prompts, ["> 缓存时间\n\n怎么定？", "> 另一个主对话\n\n新问题", "> 关闭后重开\n\n再提问"]);
+  } finally { await f.dispose(); }
 });

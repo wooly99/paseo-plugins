@@ -1,43 +1,71 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { buildSideChatSystemPrompt, sideChatTitle, type ChatTurn } from "./format";
 
-type PaseoApi = PluginClientContext["paseo"];
-type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
+type AgentHandle = ReturnType<PluginClientContext["paseo"]["agents"]["ref"]>;
+const PARENT = "quote-notes.sideChatParent";
 
-export interface SideChat {
-  agentId: string;
-  workspaceId: string;
-}
+export function createSideChats(client: PluginClientContext, locale: () => string) {
+  const { paseo } = client;
+  // The metadata survives reloads. This small cache also covers newly created tabs
+  // before Paseo has published their composer metadata.
+  const parents = new Map<string, string>();
+  const parentOf = (id: string) => {
+    const cached = parents.get(id);
+    if (cached) return cached;
+    const parent = client.composers?.({ agentId: id })[0]?.agent.metadata?.[PARENT]
+      ?? paseo.agents.ref(id).current?.()?.metadata?.[PARENT];
+    return typeof parent === "string" ? parent : undefined;
+  };
+  function canAsk(agentId: string) {
+    return typeof client.workspaceLayout === "function" && !parentOf(agentId);
+  }
 
-/**
- * Starts a child agent next to `agentId` with the same provider, model, mode,
- * and thinking level. Its first message is the quote and the question; the
- * recent main-chat turns travel as instructions so the question has context.
- */
-export async function startSideChat(
-  paseo: PaseoApi,
-  input: { agentId: string; quote: string; question: string },
-): Promise<SideChat> {
-  const parent = paseo.agents.ref(input.agentId);
-  const [refetched, turns] = await Promise.all([parent.refresh(), readTurns(parent, 120)]);
-  const snapshot = refetched?.agent ?? parent.current();
-  if (!snapshot) throw new Error("The main chat is not available.");
-  const workspaceId = snapshot.workspaceId;
-  if (!workspaceId) throw new Error("The main chat has no workspace.");
+  async function ask(agentId: string, quote: string, question: string) {
+    if (!canAsk(agentId)) throw new Error("请直接在当前侧聊中追问。");
+    const main = paseo.agents.ref(agentId);
+    const snapshot = main.current?.() ?? (await main.refresh())?.agent;
+    if (!snapshot?.workspaceId) throw new Error("找不到主对话所在的工作区。");
+    if (snapshot.metadata?.[PARENT]) throw new Error("请直接在当前侧聊中追问。");
 
-  const model = snapshot.model ?? snapshot.runtimeInfo?.model ?? null;
-  const child = await paseo.workspaces.ref(workspaceId).agents.create({
-    config: {
-      provider: model ? `${snapshot.provider}/${model}` : snapshot.provider,
-      modeId: snapshot.currentModeId ?? undefined,
-      thinkingOptionId: snapshot.thinkingOptionId ?? undefined,
-      systemPrompt: buildSideChatSystemPrompt(turns, input.quote),
-    },
-    parent: input.agentId,
-    title: sideChatTitle(input.question),
-    prompt: `${input.quote}\n\n${input.question.trim()}`,
-  });
-  return { agentId: child.id, workspaceId };
+    const layout = client.workspaceLayout(snapshot.workspaceId);
+    const { tabs, panes } = layout.get();
+    const prompt = `${quote}\n\n${question.trim()}`;
+    const chat = tabs.find(tab => tab.panelId === "paseo/agent" &&
+      typeof tab.params.agentId === "string" && parentOf(tab.params.agentId) === agentId);
+    if (chat) {
+      layout.focus(chat.id);
+      await paseo.agents.ref(String(chat.params.agentId)).send(prompt, { activeTurnBehavior: "queue" });
+      return;
+    }
+
+    const turns = await readTurns(main, 120);
+    const model = snapshot.model ?? snapshot.runtimeInfo?.model;
+    const child = await paseo.workspaces.ref(snapshot.workspaceId).agents.create({
+      config: {
+        provider: model ? `${snapshot.provider}/${model}` : snapshot.provider,
+        modeId: snapshot.currentModeId ?? undefined,
+        thinkingOptionId: snapshot.thinkingOptionId ?? undefined,
+        systemPrompt: buildSideChatSystemPrompt(turns, quote),
+      },
+      parent: agentId,
+      metadata: { [PARENT]: agentId },
+      title: sideChatTitle(question, locale()),
+      prompt,
+    });
+    parents.set(child.id, agentId);
+    const mainTab = tabs.find(tab => tab.panelId === "paseo/agent" && tab.params.agentId === agentId);
+    const split = mainTab?.paneId && panes.filter(p => p.kind === "main").length === 1;
+    const target = { panelId: "paseo/agent", params: { agentId: child.id } };
+    try {
+      layout.open(target, { placement: split
+        ? { type: "split", paneId: mainTab.paneId!, side: "right", size: 0.35 }
+        : { type: "beside" } });
+    } catch {
+      // A narrow workspace may refuse a split. The question has already been sent.
+      layout.open(target);
+    }
+  }
+  return { canAsk, ask };
 }
 
 /**
