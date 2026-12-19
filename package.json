@@ -23,6 +23,7 @@
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
+    "OVERVIEW.*.md",
     "index.client.tsx",
     "client/",
     "assets/",

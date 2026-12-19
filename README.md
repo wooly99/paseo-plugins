@@ -41,12 +41,12 @@ The plugin reads the clipboard only when you tap **Paste as quote**. The app’s
 
 ## Setup
 
-These instructions cover the local `feat/mobile` branch. Desktop support starts at Paseo 0.11.4. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone workflow was tested on Paseo 0.22.0 in an Android emulator. iOS is untested.
+Desktop support starts at Paseo 0.11.4. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone workflow was tested on Paseo 0.22.0 in an Android emulator. iOS is untested.
 
-Disable the older `quote` plugin if installed. Back up settings before changing the installation source of an existing `quote-notes` plugin. Run the install command once in the local checkout.
+Disable the older `quote` plugin if installed. Back up settings before changing the installation source of an existing `quote-notes` plugin. For a new installation from this repository, run the following on the Paseo host.
 
 ```sh
-paseo plugin install .
+paseo plugin add git:wooly99/paseo-plugins
 ```
 
 Enable the plugin in Settings → Plugins. Desktop has separate switches for chat, files and Markdown previews. Mobile shows the shared chat switch. These settings belong to the host. Disabling a source leaves existing quotes intact.
@@ -57,8 +57,11 @@ The plugin runs as trusted code and reads selections, receiving chats, drafts, s
 
 Paseo sends messages and side chat questions to the configured model provider. The phone attachment picker under **+** sends its search input to the current host for preview. No separate backend, account or token is required.
 
+For development, install from the repository root and reload the plugin after edits.
+
 ```sh
 npm ci --ignore-scripts
+paseo plugin install .
 npm run typecheck
 npm test
 paseo plugin reload quote-notes

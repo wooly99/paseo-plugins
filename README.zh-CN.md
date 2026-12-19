@@ -41,12 +41,12 @@
 
 ## 安装与设置
 
-这是 `feat/mobile` 分支的使用说明。桌面适配 Paseo 0.11.4 起的版本，侧聊需要[工作区布局接口](https://paseo.sh/docs/reference/plugins#workspace-layout)。手机使用 Paseo 0.22.0，已在 Android 模拟器验证，iOS 尚未实测。
+桌面适配 Paseo 0.11.4 起的版本，侧聊需要[工作区布局接口](https://paseo.sh/docs/reference/plugins#workspace-layout)。手机端已在 Android 模拟器上用 Paseo 0.22.0 验证，iOS 尚未实测。
 
-先停用旧的 `quote` 插件。切换同名插件的安装来源时先备份设置。在本地检出的分支根目录执行安装命令。
+先停用旧的 `quote` 插件。已有 `quote-notes` 插件的用户切换安装来源前请先备份设置。首次安装可在 Paseo 主机上执行以下命令。
 
 ```sh
-paseo plugin install .
+paseo plugin add git:wooly99/paseo-plugins
 ```
 
 在「设置 → 插件」启用插件。桌面可分别开关聊天、文件和 Markdown 预览，手机只显示聊天开关。设置由同一主机上的设备共享。关闭开关不删除已有引用。
@@ -57,8 +57,11 @@ paseo plugin install .
 
 发送消息或侧聊提问时，Paseo 将内容交给配置的模型供应商。手机「+」菜单中的引用搜索会将输入发给当前主机生成预览。插件没有独立后端，无需额外账号或令牌。
 
+本地开发时从仓库根目录安装，修改代码后重载插件。
+
 ```sh
 npm ci --ignore-scripts
+paseo plugin install .
 npm run typecheck
 npm test
 paseo plugin reload quote-notes
