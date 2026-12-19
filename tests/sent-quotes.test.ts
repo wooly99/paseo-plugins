@@ -5,7 +5,9 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { JSDOM } from "jsdom";
 import { installSentQuotes } from "../client/sent-quotes";
-import { installationOwnerSchema } from "../client/host-draft-bridge";
+import { installationOwnerSchema, quoteAttachmentSchema } from "../client/host-draft-bridge";
+import { mobileQuote, QUOTE_SOURCE } from "../shared/quote";
+import { nativeHost } from "./native-host";
 import type { SentNative } from "../client/sent-native";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -84,6 +86,25 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
     assert.equal(f.native().style.display, "none");
     dispose();
     assert.equal(f.native().style.display, "");
+  } finally { dispose(); await f.close(); }
+});
+
+test("手机发送的注释可与桌面注释合并展开，保留代码缩进和评论", async () => {
+  const { converter } = await nativeHost();
+  const item = mobileQuote({ text: "first\n  second", code: { language: null } }, "检查缩进", "zh");
+  const sent = converter(quoteAttachmentSchema.parse({
+    kind: "plugin_resource", pluginId: "quote-notes", sourceId: QUOTE_SOURCE, sourceTitle: "引用", sourceIcon: "MessageSquareQuote", item,
+  }));
+  const f = fixture(true);
+  await f.render({ ...defaults, images: [], attachments: [quote(), sent] });
+  const dispose = f.install();
+  try {
+    await tick();
+    const { button, shadow } = controls(f);
+    assert.equal(button.textContent, "2 条注释");
+    button.click();
+    assert.deepEqual([...shadow.querySelectorAll("pre")].map((node) => node.textContent),
+      [quote().text, "```\nfirst\n  second\n```\n\n检查缩进"]);
   } finally { dispose(); await f.close(); }
 });
 

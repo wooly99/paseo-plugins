@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { decodeAnnotation, encodeAnnotation } from "./format";
 import { QUOTE_PLUGIN_ID, quotePluginIdSchema } from "./quote-identity";
+import { QUOTE_SOURCE } from "../shared/quote";
 
 const callable = z.custom<(...args: unknown[]) => unknown>((value) => typeof value === "function");
 export const installationOwnerSchema = z.object({ hostId: z.string().min(1).brand<"HostId">() }).readonly();
@@ -8,12 +9,11 @@ export type InstallationOwner = z.infer<typeof installationOwnerSchema>;
 const schema = z.object({ safeParse: callable });
 const quoteId = z.string().uuid().brand<"QuoteId">();
 export type QuoteId = z.infer<typeof quoteId>;
-export const QUOTE_SOURCE = "selection-v1";
 export const quoteAttachmentSchema = z.object({
   kind: z.literal("plugin_resource"),
   pluginId: quotePluginIdSchema,
   sourceId: z.literal(QUOTE_SOURCE),
-  sourceTitle: z.literal("引用"),
+  sourceTitle: z.enum(["引用", "Quote"]),
   sourceIcon: z.literal("MessageSquareQuote"),
   item: z.object({
     id: quoteId,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
 import { discoverSentNative, type SentNative } from "./sent-native";
 import { quotePluginIdSchema } from "./quote-identity";
+import { mobileIdentifiers } from "../shared/quote";
 import type { InstallationOwner } from "./host-draft-bridge";
 
 const NATIVE = '[data-testid="user-message"]';
@@ -12,7 +13,9 @@ const propsSchema = z.object({ serverId: z.string().min(1), agentId: z.string().
   message: z.string(), images: z.array(z.unknown()).default([]), attachments: z.array(z.unknown()).default([]), isPending: z.boolean().default(false) });
 const quoteSchema = z.object({ type: z.literal("text"), mimeType: z.literal("text/plain"), text: z.string(),
   externalResource: z.object({ provider: quotePluginIdSchema, resourceType: z.literal("quote"), id: z.string().uuid(),
-    identifier: z.string(), title: z.string(), providerLabel: z.string() }) }).refine((item) => item.externalResource.identifier === `quote-${item.externalResource.id}`);
+    identifier: z.string(), title: z.string(), providerLabel: z.string(), url: z.string().optional() }) }).refine(({ externalResource: ref }) =>
+    ref.identifier === `quote-${ref.id}` || (ref.url === `paseo://quote/${ref.id}` &&
+      (ref.identifier === mobileIdentifiers.zh || ref.identifier === mobileIdentifiers.en)));
 const chipSchema = z.object({ entry: z.object({ type: z.string(), openLabel: z.string(), detail: z.string(), onRemove: z.null() }) });
 const fiberSchema = z.object({ tag: z.number().int(), child: z.unknown(), sibling: z.unknown(), return: z.unknown(),
   stateNode: z.unknown(), elementType: z.unknown(), memoizedProps: z.unknown(), memoizedState: z.unknown() });

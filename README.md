@@ -71,9 +71,21 @@ Select chat text, choose **Ask in side pane**, and press Enter after typing your
 
 The child agent uses the parent's provider, model, mode, and thinking level. It receives the selection, the source message when available, and up to eight recent main-chat turns. Side questions require the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout) in Paseo 0.19.0 or later and are available only for chat selections.
 
+## On your phone
+
+Install the local `feat/mobile` checkout on your host. Connect the phone to the same host to share the three source settings. In **Settings > Plugins**, allow **Codex Style Annotations** on this device if prompted.
+
+1. In an existing chat, tap **Notes** above the composer, then **Pick a message** to see up to 12 recent messages.
+2. Long-press the passage, adjust the selection and tap **Keep selection**. For code or Markdown, choose the corresponding tab and paste the text. Pasted text carries no file location.
+3. Add a comment and tap **Add to draft**. Repeat for more passages. Reopen **Notes** to edit or remove draft entries. Sent messages show native attachment summaries on phones. Open them on desktop to read the full passages and comments.
+
+**Ask separately** opens a child chat with the passage and recent conversation context. To attach a passage alone, use **+ > Attach Quote**. This picker sends the text you enter to the connected Paseo host for preview. The plugin never reads the clipboard.
+
 ## Install
 
-Paseo 0.11.4 or later with native plugin Settings support is required. Enable plugins in **Settings > Plugins**. If the original `quote` plugin is installed, disable it before enabling this plugin.
+Use Paseo 0.11.4 or later on desktop and Paseo 0.22.0 for the mobile preview. Enable plugins in **Settings > Plugins**. If the original `quote` plugin is installed, disable it before enabling this plugin.
+
+The following command installs the stable desktop version. For mobile, use the local development instructions below.
 
 ```bash
 paseo plugin install git:wooly99/paseo-plugins --ref main
@@ -92,9 +104,9 @@ paseo plugin reload quote-notes
 
 The plugin runs as trusted code. It reads selections, source context, same-workspace agents and drafts, sent attachments, annotation settings, and recent conversation text for side questions. Annotations use Paseo's native draft store. Sending a draft or asking a side question sends that content through the configured agent provider. Copy controls write to the clipboard.
 
-Native adapters inspect private app interfaces and fetch Paseo's own JavaScript bundles from the same origin. A Paseo update can require an adapter update. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting saved annotations.
+Desktop adapters inspect private app interfaces and fetch Paseo's own JavaScript bundles from the same origin. A Paseo update can require an adapter update. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting saved annotations.
 
-Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Mobile platforms use their system selection menu.
+Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Paseo 0.22.0 on an Android emulator was used to check message selection, editing and removing draft notes, sending multiple notes and opening a separate chat. iOS remains untested.
 
 ## Develop
 

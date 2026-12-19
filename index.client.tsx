@@ -1,4 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { Platform } from "react-native";
+import { installMobile } from "./client/mobile";
 import { installSelectionBar } from "./client/web";
 import { createAnnotationPreferences } from "./client/annotation-preferences";
 import { installAnnotationSettings } from "./client/annotation-settings";
@@ -7,12 +9,16 @@ import { installPluginCardName } from "./client/plugin-card-name";
 
 export default function contribute(client: PluginClientContext) {
   const preferences = createAnnotationPreferences(client);
-  const language = createSettingsLanguage();
+  const web = Platform.OS === "web";
+  const language = web ? createSettingsLanguage() : {
+    getSnapshot: () => /^zh/i.test(client.i18n?.locale ?? "") ? "zh" as const : "en" as const,
+    subscribe: () => () => {}, dispose() {},
+  };
   const removeSettings = installAnnotationSettings(client, preferences, language);
-  const removeBar = installSelectionBar(client, preferences, language);
-  const removeCardName = installPluginCardName();
+  const removeBar = web ? installSelectionBar(client, preferences, language) : installMobile(client, preferences);
+  const removeCardName = web ? installPluginCardName() : undefined;
   return () => {
-    removeCardName();
+    removeCardName?.();
     removeBar();
     removeSettings(); language.dispose(); preferences.dispose();
   };

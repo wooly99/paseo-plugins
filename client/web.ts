@@ -13,12 +13,8 @@ import type { SettingsLanguage } from "./settings-language";
 import { toolbarCopy } from "./toolbar-copy";
 
 /*
- * Web and desktop only. iOS and Android route selection through the platform
- * menu, which a plugin cannot extend.
- *
- * Plugins have no composer API and no portal, so this module drives the host
- * DOM directly. Every host selector it relies on is listed below; when a Paseo
- * release renames one, this list is the place to fix.
+ * Web and desktop only. Native apps use the composer pill in mobile.tsx.
+ * The floating selection toolbar needs DOM ranges and host coordinates.
  *
  * The bar lives in a shadow root on `document.body`: the chat clips and
  * translates its content, and the host's global CSS would otherwise restyle the

@@ -24,6 +24,10 @@ Open a sent capsule to read or copy the complete text, including the comment. Se
 
 On Paseo 0.19.0 or later, **Ask in side pane** opens a child agent's native chat in the right workspace pane. Further questions reuse that pane. The child agent uses the parent's provider, model, mode, and thinking level. It receives the selection, the source message when available, and up to eight recent main-chat turns.
 
+## Mobile preview
+
+In the Paseo 0.22.0 app, allow the plugin on this device and open **Notes** above the composer. Choose **Pick a message**, long-press a passage, then tap **Keep selection**. You can also paste code or Markdown without file locations. Write a comment and tap **Add to draft**. Reopen **Notes** to edit or remove a draft note, or choose **Ask separately** to open a child chat. Phones show native attachment summaries after sending. The desktop capsule shows the full text.
+
 ## Settings and requirements
 
 Paseo 0.11.4 or later with native plugin Settings support is required. Disable the original `quote` plugin before enabling this plugin. Existing `quote` annotations remain readable, and editing preserves their identity. The runtime ID remains `quote-notes`. No additional account or token is required.
@@ -42,8 +46,8 @@ Resolve unconfirmed saves or deletions before reloading or disabling the plugin.
 
 ## Data access and compatibility
 
-The plugin runs as trusted code. It reads selections and source context, same-workspace agents and drafts, sent attachments, settings, and recent conversation text for side questions. Annotations use Paseo's native draft store. Sending a draft or side question sends that content through the configured agent provider. Copy controls write to the clipboard. Source capture does not read the clipboard.
+The plugin runs as trusted code. It reads selections and source context, same-workspace agents and drafts, sent attachments, settings, and recent conversation text for message selection and side questions. The **Attach Quote** picker sends typed or pasted text to the connected host for preview. Annotations use Paseo's native draft store. Sending a draft or side question sends that content through the configured agent provider. Copy controls write to the clipboard. Source capture does not read the clipboard.
 
-Private adapters inspect app interfaces and fetch Paseo's own JavaScript bundles from the same origin. App updates can require compatibility updates. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting annotations.
+Desktop adapters inspect app interfaces and fetch Paseo's own JavaScript bundles from the same origin. App updates can require compatibility updates. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting annotations.
 
-Isolated browser checks with the Windows Paseo 0.22.0 renderer cover workspace capture, comment colors on dark and light backgrounds, sent annotations, and the right workspace pane. Mobile platforms use their system selection menu.
+Isolated browser checks with the Windows Paseo 0.22.0 renderer cover workspace capture, comment colors on dark and light backgrounds, sent annotations, and the right workspace pane. The mobile preview was tested on an Android emulator. iOS remains untested.
