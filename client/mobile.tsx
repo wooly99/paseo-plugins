@@ -76,8 +76,6 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
             catch (cause) { composer.addAttachment({ sourceId: QUOTE_SOURCE, item }); throw cause; }
           }
         } else {
-          // TODO(Paseo): opt out of the native attachment summary when a
-          // per-source visibility option exists. Keep normal send and draft persistence.
           const item = mobileQuote(source, comment, locale.startsWith("zh") ? "zh" : "en");
           composer.addAttachment({ sourceId: QUOTE_SOURCE, item });
         }

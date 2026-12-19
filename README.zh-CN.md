@@ -39,8 +39,6 @@
 
 插件只在点击「粘贴为引用」时读取剪贴板。手机选区的边界和「复制为 Markdown」由应用的文本组件控制。文件选区仅在桌面端可用。
 
-**TODO** 等 Paseo 手机端支持按来源隐藏附件摘要后，隐藏引用的原生摘要，保留普通附件。当前版本依靠原生附件保存草稿并随正文发送。
-
 ## 安装与设置
 
 这是 `feat/mobile` 分支的使用说明。桌面适配 Paseo 0.11.4 起的版本，侧聊需要[工作区布局接口](https://paseo.sh/docs/reference/plugins#workspace-layout)。手机使用 Paseo 0.22.0，已在 Android 模拟器验证，iOS 尚未实测。

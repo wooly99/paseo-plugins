@@ -44,8 +44,10 @@ button:disabled{opacity:.44;cursor:default}
 .bar{border-radius:10px;display:flex;align-items:center;padding:3px;font-weight:500;max-width:min(420px,calc(100vw - 16px))}
 .bar .label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bar .label{max-width:230px}.bar svg{flex:none}
-.switch{width:26px;position:relative;text-align:center;flex:none;border-left:1px solid var(--quote-border)}
-select{position:absolute;inset:0;width:100%;height:100%;opacity:0}.switch:focus-within{outline:1px solid var(--quote-muted)}
+.switch{position:relative;flex:none;align-self:stretch;width:26px;display:grid;place-items:center;border-radius:7px;color:var(--quote-muted)}
+.switch::before{content:"";position:absolute;left:0;height:14px;border-left:1px solid var(--quote-border)}
+.switch:hover,.switch:focus-within{background:var(--quote-hover);color:var(--quote-fg)}
+select{position:absolute;inset:0;width:100%;height:100%;padding:0;opacity:0}.switch:focus-within{outline:1px solid var(--quote-muted)}
 option{background:var(--quote-bg);color:var(--quote-fg)}.status{color:var(--quote-muted);font-size:12px;padding:3px 6px;overflow-wrap:anywhere}.status:empty{display:none}
 .editor{display:flex;flex-direction:column;gap:12px;padding:15px;max-height:inherit}.editor>*{flex-shrink:0}
 header{display:flex;align-items:center;gap:7px;font-weight:600}
@@ -456,7 +458,10 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
 
   const bar = surface("", `<div class="panel bar" role="toolbar" contenteditable="false">
     <button data-action="quote">${ANNOTATION_ICON}<span class="label"></span></button>
-    <div class="switch">⌄<select data-receiver></select></div>
+    <div class="switch">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg>
+      <select data-receiver></select>
+    </div>
     <span class="status" role="status"></span></div>`);
   const quote = bar.root.querySelector<HTMLButtonElement>("button")!;
   const receiver = bar.root.querySelector<HTMLSelectElement>("select")!;

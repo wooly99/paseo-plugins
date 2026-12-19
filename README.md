@@ -39,8 +39,6 @@ Connect to the same host. In Settings → Plugins, allow Codex Style Annotations
 
 The plugin reads the clipboard only when you tap **Paste as quote**. The app’s text renderer controls selection boundaries and **Copy as Markdown**. File selection is available on desktop.
 
-**TODO** Hide the native quote summary on phones when Paseo supports visibility per attachment source. Native attachments keep quotes in the draft and send them with the message.
-
 ## Setup
 
 These instructions cover the local `feat/mobile` branch. Desktop support starts at Paseo 0.11.4. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone workflow was tested on Paseo 0.22.0 in an Android emulator. iOS is untested.
