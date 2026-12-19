@@ -1,10 +1,12 @@
 export const zh = {
+  side: "侧聊提问", sideHint: "写下回复或想单独讨论的问题…",
   quote: "引用", paste: "粘贴为引用", picker: "引用一段文字", search: "粘贴要引用的内容",
   heading: "回复这段话", notes: "草稿引用", reply: "写下你的回复…", add: "加入草稿", cancel: "取消",
   save: "保存修改", remove: "删除引用", missing: "添加回复", expand: "展开原文", collapse: "收起原文",
   disabled: "聊天选区已关闭，可在插件设置中开启。", failed: "无法保存，请重试。", changed: "草稿已变化，请重新打开引用。",
 };
 export const en = {
+  side: "Ask in side chat", sideHint: "Write a reply or a question for side chat…",
   quote: "Quote", paste: "Paste as quote", picker: "Quote text", search: "Paste a passage",
   heading: "Reply to quote", notes: "Draft quotes", reply: "Write your reply…", add: "Add to draft", cancel: "Cancel",
   save: "Save changes", remove: "Delete quote", missing: "Add reply", expand: "Show full quote", collapse: "Collapse quote",
@@ -14,8 +16,6 @@ export const en = {
 export function quoteCount(count: number, locale: string) {
   return locale.startsWith("zh") ? `${count} 条引用` : `${count} ${count === 1 ? "quote" : "quotes"}`;
 }
-
-export function collapseQuotes(count: number) { return count > 2; }
 
 export function originalText(quote: string) {
   return quote.startsWith(">") ? quote.replace(/^> ?/gm, "") : quote;

@@ -1,12 +1,12 @@
 {
   "id": "quote-notes",
   "name": "Codex Style Annotations",
-  "description": "Pair each quote with a reply, send several together, or ask in a separate side chat on desktop.",
+  "description": "Pair each quote with a reply, send several together, or ask in a separate side chat on desktop and mobile.",
   "translations": {
     "zh-CN": {
       "name": "Codex 风格注释",
-      "description": "逐段引用、分别回复，写好后一起发送。桌面端还可以引用文件或在右侧单独讨论。",
-      "media": ["assets/desktop.zh-CN.png", "assets/side-chat.zh-CN.png"]
+      "description": "逐段引用、分别回复，写好后一起发送。电脑和手机均可侧聊，桌面还可以引用文件片段。",
+      "media": ["assets/desktop.zh-CN.png", "assets/side-chat.zh-CN.png", "assets/mobile.zh-CN.png"]
     }
   },
   "media": [

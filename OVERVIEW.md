@@ -4,13 +4,15 @@ Reply to several passages in one Paseo message. Each quote stays with its own re
 
 ## Quote a passage
 
-On desktop, select text in chat, a text file or a Markdown preview. Click **Quote**, write a reply and choose **Add to draft**. For files, the button names the receiving chat. The composer shows up to two pairs directly and groups longer lists behind a count. Click a filename to reopen the source. Editor quotes include the original line range, which can shift after edits.
+On desktop, select text in chat, a text file or a Markdown preview. Click **Quote**, write a reply and choose **Add to draft**. For files, the button names the receiving chat. Click a filename to reopen the source. Editor quotes include the original line range, which can shift after edits.
 
-On a phone, copy a chat passage, tap **Paste as quote**, enter a reply and add it to the draft. Tap the quote count to edit or remove entries. Use Paseo’s normal send control when ready.
+On a phone, copy a chat passage, tap **Paste as quote**, enter a reply and add it to the draft. Paseo may also show a native attachment summary for the same quotes.
+
+On both platforms, the count above the composer opens the list of quotes and replies. Edit or remove entries there. Use Paseo’s normal send control when ready. The plugin follows the app’s accent color.
 
 ## Ask in side chat
 
-For a desktop chat selection, **Ask in side chat** sends the question immediately to a separate Agent tab, preferably on the right. It leaves the main draft intact. Each main conversation reuses its open side chat. Close that tab to start a new discussion next time. The action is hidden inside side chats.
+For a chat quote, **Ask in side chat** sends the question immediately to a separate conversation. It leaves the main draft intact. Desktop opens a tab, preferably on the right. A phone opens the conversation in the current workspace. Each main conversation reuses its available side chat. The action is hidden inside side chats.
 
 ## Setup and data
 

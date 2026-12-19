@@ -52,7 +52,6 @@ export interface ComposerBinding {
   readonly anchor: HTMLElement;
   readonly input: HTMLTextAreaElement;
   readonly wrapper: HTMLElement;
-  readonly card: HTMLElement | null;
 }
 export interface StoreBinding {
   readonly kind: "store";
@@ -125,18 +124,6 @@ function nearestUnique(from: HTMLElement, selector: string): Element | null {
   }
   return null;
 }
-export function composerCard(input: HTMLTextAreaElement): HTMLElement | null {
-  const root = input.closest('[data-testid="message-input-root"]');
-  if (!root) return null;
-  for (let node = input.parentElement; node && node !== root; node = node.parentElement) {
-    const style = getComputedStyle(node);
-    if (style.display !== "flex" || style.flexDirection !== "column" || parseFloat(style.borderTopWidth) <= 0
-      || !Number.isFinite(parseFloat(style.borderTopWidth)) || parseFloat(style.borderRadius) <= 0) continue;
-    if (node.querySelectorAll(INPUT).length !== 1 || ["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor)) return null;
-    return node;
-  }
-  return null;
-}
 export function bindComposer(input: unknown, anchor: unknown, agentId: string, compactAgent?: ComposerBinding["compactAgent"]): ComposerBinding | null {
   if (!(input instanceof HTMLTextAreaElement) || !(anchor instanceof HTMLElement)) return null;
   const pane = input.closest(PANE);
@@ -146,7 +133,7 @@ export function bindComposer(input: unknown, anchor: unknown, agentId: string, c
   if (!(pane instanceof HTMLElement) || !(wrapper instanceof HTMLElement) || !hostId) return null;
   const transcript = anchor.closest('[data-testid="agent-chat-scroll"]');
   if (!(transcript instanceof HTMLElement)) return null;
-  const binding = { hostId, workspacePath: window.location.pathname, agentId, pane, anchor: transcript, input, wrapper, card: composerCard(input), compactAgent };
+  const binding = { hostId, workspacePath: window.location.pathname, agentId, pane, anchor: transcript, input, wrapper, compactAgent };
   return bindingStatus(binding) !== "scope-changed" ? binding : null;
 }
 export function bindingStatus(binding: DraftBinding): "ready" | "locked" | "scope-changed" {

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { createSideChats } from "../client/actions";
+import type { DraftMenu } from "../client/draft-pills";
+import { decodeExternal } from "../client/external-origin";
+import { decodeAnnotation } from "../shared/quote";
 import { installQuoteComposer } from "../client/web";
 import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
 import type { ExternalSelection } from "../client/host-source-bridge";
@@ -9,13 +13,15 @@ import { nativeHost } from "./native-host";
 
 async function fixture(options: { client?: unknown; control?: (host: DraftHost) => DraftHost } = {}) {
   const { host, resolveKeyboardFocusScope, converter } = await nativeHost();
-  const { binding, anchor, input, dom, wrapper } = setup();
+  const { binding, anchor, input, dom } = setup();
   const win = dom.window, doc = win.document;
   const key = host.key(binding.hostId, binding.agentId);
   const other = { kind: "workspace_file", path: "README.md", selection: { kind: "whole_file" } };
   host.save(key, { text: "保留正文", attachments: [other] });
   let fileSelection: (selection: ExternalSelection) => void;
+  let menu: DraftMenu | undefined;
   const plugin = installQuoteComposer({
+    pills: { set(_agentId, value) { menu = value; } },
     owner: fixtureOwner, client: options.client as PluginClientContext,
     discover: async () => options.control?.(host) ?? host,
     discoverSources: async () => ({
@@ -27,7 +33,7 @@ async function fixture(options: { client?: unknown; control?: (host: DraftHost) 
   win.Range.prototype.getClientRects = () => Object.assign([rect], { item: () => rect });
   win.Range.prototype.getBoundingClientRect = () => rect;
   const toolbar = () => doc.querySelector("[data-paseo-quote]")!.shadowRoot!;
-  const tray = () => wrapper.querySelector("[data-paseo-quote-chip]")!.shadowRoot!;
+  const tray = () => menu!;
   const editor = () => doc.querySelector("[data-paseo-quote-editor]");
   const action = (name: string) => editor()!.shadowRoot!.querySelector<HTMLButtonElement>(`[data-action="${name}"]`)!;
   const field = () => editor()!.querySelector("textarea")!;
@@ -78,30 +84,34 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
   } finally { await f.dispose(); }
 });
 
-test("卡片一两条展开、第三条折叠；编辑和删除按 ID，不修改正文和其他附件", async () => {
+test("所有引用都收进数量按钮，按 ID 编辑和删除，保留正文和其他附件", async () => {
   const f = await fixture();
   try {
     await f.reply("相同原文", "第一条");
-    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
+    assert.equal(f.tray().items.length, 1);
+    assert.equal(f.doc.querySelector("[data-paseo-quote-chip]"), null);
     await f.reply("相同原文", "第二条");
-    assert.equal(f.tray().querySelectorAll(".entry").length, 2);
+    assert.equal(f.tray().items.length, 2);
     const second = f.notes()[1];
-    const edit = () => f.tray().querySelector<HTMLButtonElement>(".edit")!.click();
+    const edit = () => {
+      const item = f.tray().items[0];
+      const parsed = decodeAnnotation(item);
+      assert.equal(parsed.kind, "editable");
+      f.tray().edit({ item, annotation: parsed.annotation });
+    };
     edit(); f.type("临时文字"); f.press("Escape"); assert.equal(f.notes()[0].item.subtitle, "第一条");
     edit(); f.type("改成十分钟\n请同步文档"); f.action("save").click(); await settle();
     assert.equal(f.notes()[0].item.text, "> 相同原文\n\n改成十分钟\n请同步文档");
     assert.deepEqual(f.notes()[1], second);
     await f.reply("第三段", "第三条");
-    const chip = f.tray().querySelector<HTMLButtonElement>(".chip")!;
-    assert.equal(chip.textContent, "3 条引用");
-    assert.equal(chip.getAttribute("aria-expanded"), "false");
-    chip.click();
-    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
-    f.tray().querySelector<HTMLButtonElement>(".remove")!.click(); await settle();
-    assert.equal(f.tray().querySelector<HTMLElement>(".list")?.hidden, false);
+    assert.equal(f.tray().items.length, 3);
+    await f.tray().remove(f.tray().items[0]); await settle();
+    assert.equal(f.tray().items.length, 2);
     assert.deepEqual(f.notes()[0], second);
     edit(); f.action("delete").click(); await settle();
     assert.equal(f.notes().length, 1);
+    await f.tray().remove(f.tray().items[0]); await settle();
+    assert.equal(f.tray(), undefined);
     assert.equal(f.draft().text, "保留正文"); assert.deepEqual(f.draft().attachments[0], f.other);
   } finally { await f.dispose(); }
 });
@@ -152,7 +162,9 @@ test("文件选区保存多个区块，点击文件名将行范围交给 Paseo",
     }
     assert.equal(f.notes().length, 2);
     assert.match(f.notes()[1].item.text, /  const value = 1;\n\n修改第 22 行/);
-    f.tray().querySelectorAll<HTMLButtonElement>(".source")[1].click();
+    const source = decodeExternal(f.tray().items[1]);
+    assert.ok(source);
+    f.tray().openFile!(source.origin);
     assert.deepEqual(opened, [["ws", { panelId: "paseo/file", params: { path: "src/example.ts", lineStart: 22, lineEnd: 23 } }]]);
   } finally { await f.dispose(); }
 });
@@ -193,4 +205,38 @@ test("同主对话复用已打开侧聊，按主对话隔离、追问排队，�
     await f.reply("关闭后重开", "再提问", "ask");
     assert.deepEqual(prompts, ["> 缓存时间\n\n怎么定？", "> 另一个主对话\n\n新问题", "> 关闭后重开\n\n再提问"]);
   } finally { await f.dispose(); }
+});
+
+test("手机返回主对话后复用仍在运行的侧聊，不分屏也不嵌套", async () => {
+  const tabs: { id: string; panelId: string; paneId: string | null; params: { agentId: string } }[] = [];
+  const sent: unknown[] = [];
+  let created = 0;
+  const side = createSideChats({
+    workspaceLayout: () => ({
+      get: () => ({ tabs, panes: [] }),
+      open(target: typeof tabs[number]) {
+        tabs.push({ ...target, id: "side", paneId: null });
+        return { tabId: "side", paneId: null };
+      },
+      move(id: string, placement: unknown) {
+        assert.deepEqual([id, placement], ["side", { type: "focused" }]);
+        tabs[0].paneId = "main";
+      },
+      focus(id: string) { assert.equal(id, "side"); },
+    }),
+    paseo: {
+      agents: { ref: (id: string) => ({
+        current: () => ({ workspaceId: "ws", provider: "codex", status: "idle" }),
+        timeline: { refetch: async () => ({ entries: [] }) },
+        send: async (message: string) => { sent.push([id, message]); },
+      }) },
+      workspaces: { ref: () => ({ agents: { create: async () => ({ id: "side-" + ++created }) } }) },
+    },
+  } as unknown as PluginClientContext, () => "zh", true);
+  await side.ask("main", "> 选文", "第一问");
+  assert.equal(side.canAsk("side-1"), false);
+  await side.ask("main", "> 新选文", "第二问");
+  assert.equal(created, 1);
+  assert.equal(tabs[0].paneId, "main");
+  assert.deepEqual(sent, [["side-1", "> 新选文\n\n第二问"]]);
 });

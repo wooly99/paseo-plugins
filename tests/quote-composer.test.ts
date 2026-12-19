@@ -163,7 +163,7 @@ test("Paseo 0.22 多条注释共用附件行，隐藏编号并保留其他附件
   tray.innerHTML = `<div data-testid="attachment-line"><div aria-hidden="true">${entries.map(({ item }) =>
     `<div><button role="button"><span>${item.identifier}</span></button></div>`).join("")}</div></div>`;
   wrapper.prepend(tray);
-  const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => host });
+  const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => host, pills: { set() {} } });
   try {
     await settle();
     assert.equal(tray.hasAttribute("data-paseo-quote-hidden"), true);
@@ -185,10 +185,9 @@ test("host 路由解析只提供 host，agent 必须经 pane 和目录独立确�
   dom.window.close();
 });
 
-test("原生输入框布局无法确认时保留原生附件", async () => {
+test("没有数量按钮时保留原生附件", async () => {
   const { host } = await nativeHost();
   const { binding, wrapper, dom } = setup();
-  wrapper.style.border = "none";
   host.save(host.key(binding.hostId, binding.agentId), { text: "", attachments: [makeQuote("> hello", "hello", dom.window.location.href)] });
   const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => host });
   try {

@@ -4,7 +4,7 @@ import { buildSideChatSystemPrompt, sideChatTitle, type ChatTurn } from "./forma
 type AgentHandle = ReturnType<PluginClientContext["paseo"]["agents"]["ref"]>;
 const PARENT = "quote-notes.sideChatParent";
 
-export function createSideChats(client: PluginClientContext, locale: () => string) {
+export function createSideChats(client: PluginClientContext, locale: () => string, mobile = false) {
   const { paseo } = client;
   // The metadata survives reloads. This small cache also covers newly created tabs
   // before Paseo has published their composer metadata.
@@ -33,8 +33,11 @@ export function createSideChats(client: PluginClientContext, locale: () => strin
     const chat = tabs.find(tab => tab.panelId === "paseo/agent" &&
       typeof tab.params.agentId === "string" && parentOf(tab.params.agentId) === agentId);
     if (chat) {
+      const existing = String(chat.params.agentId);
+      parents.set(existing, agentId);
+      if (mobile && chat.paneId === null) layout.move(chat.id, { type: "focused" });
       layout.focus(chat.id);
-      await paseo.agents.ref(String(chat.params.agentId)).send(prompt, { activeTurnBehavior: "queue" });
+      await paseo.agents.ref(existing).send(prompt, { activeTurnBehavior: "queue" });
       return;
     }
 
@@ -53,9 +56,15 @@ export function createSideChats(client: PluginClientContext, locale: () => strin
       prompt,
     });
     parents.set(child.id, agentId);
+    const target = { panelId: "paseo/agent", params: { agentId: child.id } };
+    if (mobile) {
+      // A phone opens a read-only preview first. Promote it to an editable tab.
+      const { tabId, paneId } = layout.open(target);
+      if (paneId === null) layout.move(tabId, { type: "focused" });
+      return;
+    }
     const mainTab = tabs.find(tab => tab.panelId === "paseo/agent" && tab.params.agentId === agentId);
     const split = mainTab?.paneId && panes.filter(p => p.kind === "main").length === 1;
-    const target = { panelId: "paseo/agent", params: { agentId: child.id } };
     try {
       layout.open(target, { placement: split
         ? { type: "split", paneId: mainTab.paneId!, side: "right", size: 0.35 }

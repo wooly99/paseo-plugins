@@ -1,26 +1,27 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Clipboard, Keyboard, Platform, Pressable, Text, View, type TextInput as NativeInput } from "react-native";
-import type { PluginAttachmentItem } from "@getpaseo/plugin";
 import {
   defineTranslations, useComposers, useTranslation,
   type PluginClientContext, type PluginComposer, type PluginPopoverProps,
 } from "@getpaseo/plugin/client";
-import { ComposerPill, Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { decodeAnnotation, encodeAnnotation, mobileQuote, QUOTE_SOURCE, type Annotation } from "../shared/quote";
+import { ComposerPill, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { encodeAnnotation, formatQuote, mobileQuote, QUOTE_SOURCE } from "../shared/quote";
 import { quoteSearch } from "../shared/quote-search";
 import type { AnnotationPreferences } from "./annotation-preferences";
-import { createReply, en, zh, originalText, quoteCount } from "./reply";
+import { createReply, en, zh, originalText } from "./reply";
+import { createSideChats } from "./actions";
+import { QuoteCount, QuoteList, type Edit } from "./draft-pills";
 
 function notes(composer?: PluginComposer) {
   return (composer?.attachments ?? []).flatMap(({ sourceId, item }) =>
     sourceId === QUOTE_SOURCE && item.resourceType === "quote" ? [item] : []);
 }
 
-type Edit = { item: PluginAttachmentItem; annotation: Annotation };
 type SheetProps = PluginPopoverProps & { agentId: string };
 
 export function installMobile(client: PluginClientContext, preferences: AnnotationPreferences) {
   if (typeof client.addComposerPillItem !== "function" || typeof client.composers !== "function") return () => {};
+  const side = createSideChats(client, () => client.i18n?.locale ?? "en", true);
   const messages = defineTranslations({ resources: { en, zh, "zh-CN": zh } });
   const removeSource = client.addAttachmentSource({
     id: QUOTE_SOURCE, title: messages.message("quote"), icon: "MessageSquareQuote", search: quoteSearch,
@@ -56,8 +57,10 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     const button = { minHeight: 44, paddingHorizontal: 14, justifyContent: "center", borderRadius: 10 } as const;
     const disabled = !form.canSubmit();
     const long = form.long();
-    const save = async () => {
+    const canAsk = !edit && side.canAsk(agentId);
+    const save = async (ask = false) => {
       const added = await form.submit(async (comment, source) => {
+        if (ask && canAsk) return side.ask(agentId, formatQuote({ text: source, code: null }), comment);
         if (!edit) await checkChat(t);
         const [composer] = client.composers({ agentId });
         if (!composer) throw new Error(t("changed"));
@@ -73,6 +76,8 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
             catch (cause) { composer.addAttachment({ sourceId: QUOTE_SOURCE, item }); throw cause; }
           }
         } else {
+          // TODO(Paseo): opt out of the native attachment summary when a
+          // per-source visibility option exists. Keep normal send and draft persistence.
           const item = mobileQuote(source, comment, locale.startsWith("zh") ? "zh" : "en");
           composer.addAttachment({ sourceId: QUOTE_SOURCE, item });
         }
@@ -90,14 +95,18 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
         accessibilityLabel={t("search")} placeholder={t("search")} placeholderTextColor={colors.foregroundMuted} />}
       <TextInput multiline autoFocus={!!original} ref={original ? firstInput : undefined} textAlignVertical="top" editable={!busy}
         style={{ ...input, minHeight: 88, maxHeight: 146 }} accessibilityLabel={t("reply")}
-        value={reply} onChangeText={form.setReply} placeholder={t("reply")} placeholderTextColor={colors.foregroundMuted} />
+        value={reply} onChangeText={form.setReply} placeholder={t(canAsk ? "sideHint" : "reply")} placeholderTextColor={colors.foregroundMuted} />
       {!!error && <Text accessibilityRole="alert" style={{ ...text, color: colors.statusDanger }}>{error}</Text>}
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { Keyboard.dismiss(); cancel(); }} style={button}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 4 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { Keyboard.dismiss(); cancel(); }} style={{ ...button, marginRight: "auto", paddingHorizontal: 8 }}>
           <Text style={{ ...text, color: colors.foregroundMuted }}>{t("cancel")}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }} onPress={save}
-          style={({ pressed }) => ({ ...button, backgroundColor: colors.accent, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 })}>
+        {canAsk && <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }} onPress={() => save(true)}
+          style={{ ...button, paddingHorizontal: 10, opacity: disabled ? 0.45 : 1, borderColor: colors.border, borderWidth: 1 }}>
+          <Text style={{ ...text, color: colors.accent }}>{t("side")}</Text>
+        </Pressable>}
+        <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }} onPress={() => save()}
+          style={({ pressed }) => ({ ...button, paddingHorizontal: 10, backgroundColor: colors.accent, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 })}>
           <Text style={{ ...text, color: colors.accentForeground, fontWeight: "600" }}>{t(edit ? "save" : "add")}</Text>
         </Pressable>
       </View>
@@ -106,38 +115,14 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
 
   function DraftSheet(props: SheetProps) {
     const { agentId, theme, close } = props;
-    const { t } = useTranslation(messages);
+    const { locale } = useTranslation(messages);
     const [composer] = useComposers({ agentId });
     const [edit, setEdit] = useState<Edit>();
-    const items = notes(composer);
-    const { colors } = theme;
-    const text = { color: colors.foreground, fontSize: theme.fontSize?.base ?? 15 };
     if (edit) return <ReplySheet {...props} edit={edit} original={originalText(edit.annotation.quote)} cancel={() => setEdit(undefined)} />;
-
-    return <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
-      {items.map(item => {
-        const result = decodeAnnotation(item);
-        const remove = () => {
-          composer.removeAttachment({ sourceId: QUOTE_SOURCE, itemId: item.id });
-          if (items.length === 1) close();
-        };
-        return <View key={item.id} style={{ backgroundColor: colors.surface1, borderRadius: 12, flexDirection: "row", alignItems: "center" }}>
-          <Pressable accessibilityRole="button" disabled={result.kind !== "editable"}
-            style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, padding: 12 }}
-            onPress={() => { if (result.kind === "editable") setEdit({ item, annotation: result.annotation }); }}>
-            <View style={{ flex: 1, gap: 8 }}>
-              <Text numberOfLines={2} style={{ ...text, color: colors.foregroundMuted, borderLeftWidth: 2, borderColor: colors.accent, paddingLeft: 8 }}>{item.title}</Text>
-              <Text numberOfLines={3} style={text}>{result.kind === "editable" ? result.annotation.comment || t("missing") : result.reason}</Text>
-            </View>
-            {result.kind === "editable" && <Icon name="Pencil" size={16} color={colors.foregroundMuted} />}
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${t("remove")} ${item.title}`} onPress={remove}
-            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
-            <Icon name="Trash2" size={17} color={colors.foregroundMuted} />
-          </Pressable>
-        </View>;
-      })}
-    </ScrollView>;
+    return <QuoteList close={close} theme={theme} locale={locale} menu={{
+      items: notes(composer), edit: setEdit,
+      remove: item => composer.removeAttachment({ sourceId: QUOTE_SOURCE, itemId: item.id }),
+    }} />;
   }
 
   const removePaste = client.addComposerPillItem({
@@ -159,11 +144,8 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     Component({ agentId, openPopover }) {
       const { locale } = useTranslation(messages);
       const [composer] = useComposers({ agentId });
-      // The native attachment row already previews the originals on a phone.
-      const count = notes(composer).length;
-      if (!count) return null;
-      return <ComposerPill icon="MessageSquareQuote" label={quoteCount(count, locale)}
-        onPress={() => openPopover(props => <DraftSheet {...props} agentId={agentId} />)} />;
+      return <QuoteCount count={notes(composer).length} locale={locale}
+        open={() => openPopover(props => <DraftSheet {...props} agentId={agentId} />)} />;
     },
   });
   return () => { removeNotes(); removePaste(); removeSource(); };

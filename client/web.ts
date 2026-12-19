@@ -9,7 +9,8 @@ import {
   type ComposerBinding, type DraftBinding, type DraftHost, type InstallationOwner, type QuoteAttachment, type QuoteRef, type WriteOutcome,
 } from "./host-draft-bridge";
 import { discoverSourceHost, type ExternalOffer, type ExternalSelection, type SourceHost } from "./host-source-bridge";
-import { createReply, collapseQuotes, quoteCount, originalText, zh, en } from "./reply";
+import { createReply, originalText, zh, en } from "./reply";
+import type { DraftPills } from "./draft-pills";
 import { installSentQuotes } from "./sent-quotes";
 import type { SettingsLanguage } from "./settings-language";
 import { decodeAnnotation, encodeAnnotation, formatQuote } from "../shared/quote";
@@ -23,12 +24,12 @@ const TAB_PREFIX = "workspace-tab-agent_";
 const GAP = 8;
 
 const messages = {
-  zh: { ...zh, side: "侧聊提问", chat: "聊天", receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
-    edit: "编辑回复", retry: "重试", collapseList: "收起", loading: "正在读取设置…", disabledKind: "此类注释已关闭",
-    sending: "正在发送…", saving: "正在保存…", openFile: "打开文件", sideHint: "写下回复或想单独讨论的问题…" },
-  en: { ...en, side: "Ask in side chat", chat: "Chat", receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
-    edit: "Edit reply", retry: "Retry", collapseList: "Collapse", loading: "Loading settings…", disabledKind: "This annotation type is off",
-    sending: "Sending…", saving: "Saving…", openFile: "Open file", sideHint: "Write a reply or a question for side chat…" },
+  zh: { ...zh, receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
+    edit: "编辑回复", retry: "重试", loading: "正在读取设置…", disabledKind: "此类注释已关闭",
+    sending: "正在发送…", saving: "正在保存…" },
+  en: { ...en, receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
+    edit: "Edit reply", retry: "Retry", loading: "Loading settings…", disabledKind: "This annotation type is off",
+    sending: "Sending…", saving: "Saving…" },
 };
 type Copy = typeof messages.en;
 const CSS = `
@@ -41,7 +42,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--quote-muted);o
 button:disabled{opacity:.44;cursor:default}
 .panel{border-radius:14px;background:var(--quote-bg);border:1px solid var(--quote-border);box-shadow:0 8px 32px #0003,0 1px 4px #0001;overflow:auto;overscroll-behavior:contain}
 .bar{border-radius:10px;display:flex;align-items:center;padding:3px;font-weight:500;max-width:min(420px,calc(100vw - 16px))}
-.bar .label,.line,.source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bar .label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .bar .label{max-width:230px}.bar svg{flex:none}
 .switch{width:26px;position:relative;text-align:center;flex:none;border-left:1px solid var(--quote-border)}
 select{position:absolute;inset:0;width:100%;height:100%;opacity:0}.switch:focus-within{outline:1px solid var(--quote-muted)}
@@ -54,20 +55,9 @@ header{display:flex;align-items:center;gap:7px;font-weight:600}
 .field{background:var(--quote-hover);border-radius:9px;border:1px solid var(--quote-border)}.field:focus-within{border-color:var(--quote-accent)}
 .footer{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.footer button{padding:7px 12px;font-weight:500}
 .footer .push{flex:1}button.primary,button.primary:hover:not(:disabled){background:var(--quote-accent);color:var(--quote-on-accent)}
-.secondary,.chip{border:1px solid var(--quote-border)}
-.chip{border-radius:22px;font-size:12px;color:var(--quote-muted);align-self:flex-start}.chip[aria-expanded=true]{border-color:transparent;padding:2px 4px}
-.tray{display:flex;flex-direction:column;gap:6px;min-width:0;padding:3px 2px;max-height:min(260px,32vh)}
-.list{display:flex;flex-direction:column;gap:6px;overflow:auto;overscroll-behavior:contain}
-.entry{display:flex;align-items:center;border:1px solid var(--quote-border);border-radius:10px;padding:7px 9px;gap:7px;flex:none;background:color-mix(in srgb,var(--quote-hover) 37%, transparent)}
-.content{min-width:0;flex:1;border-left:2px solid var(--quote-accent);padding-left:9px}
-.line{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--quote-muted)}
-.source{display:block;max-width:55%;flex:none;font-size:12px;padding:0;font-weight:600}
-.line.original{display:block;cursor:pointer}button.source:hover{text-decoration:underline}.edit,.remove{padding:6px;color:var(--quote-muted);flex:none}
-.comment{display:block;width:100%;text-align:left;font:inherit;padding:1px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.remove:hover,[data-action=delete]:hover{color:#d05650}
+.secondary{border:1px solid var(--quote-border)}
+[data-action=delete]:hover{color:var(--quote-danger, var(--quote-fg))}
 `;
-const pencil = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1 13-13-4-4L4 15z"/></svg>';
-const removeIcon = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>';
 
 function surface(name: string, html: string) {
   const element = document.createElement("div");
@@ -161,6 +151,7 @@ function readChat(client?: PluginClientContext): Selection | null {
 }
 
 type Options = {
+  pills?: DraftPills;
   owner: InstallationOwner;
   preferences?: AnnotationPreferences;
   language?: SettingsLanguage;
@@ -169,20 +160,20 @@ type Options = {
   discoverSources?: typeof discoverSourceHost;
 };
 
-export function installSelectionBar(client: PluginClientContext, preferences: AnnotationPreferences, language: SettingsLanguage) {
+export function installSelectionBar(client: PluginClientContext, preferences: AnnotationPreferences, language: SettingsLanguage, pills: DraftPills) {
   if (typeof document === "undefined") return () => {};
   const lifetime = new AbortController();
   let dispose = () => {};
   void discoverInstallationOwner({ client, signal: lifetime.signal }).then(owner => {
     if (lifetime.signal.aborted) return;
-    const plugin = installQuoteComposer({ client, owner, preferences, language });
+    const plugin = installQuoteComposer({ client, owner, preferences, language, pills });
     const removeSent = installSentQuotes({ owner, openFile: plugin.openFile, language });
     dispose = () => { plugin.dispose(); removeSent(); };
   }).catch(error => { if (!lifetime.signal.aborted) console.warn("annotation_initialization_failed", error); });
   return () => { lifetime.abort(); dispose(); };
 }
 
-export function installQuoteComposer({ owner, preferences, client, language, discover = discoverDraftHost, discoverSources = discoverSourceHost }: Options) {
+export function installQuoteComposer({ owner, preferences, client, language, pills, discover = discoverDraftHost, discoverSources = discoverSourceHost }: Options) {
   const lifetime = new AbortController();
   const current = () => !lifetime.signal.aborted && currentHostId(window.location.href) === owner.hostId;
   const locale = () => language?.getSnapshot() ?? "zh";
@@ -368,75 +359,25 @@ export function installQuoteComposer({ owner, preferences, client, language, dis
     field.focus({ preventScroll: true });
   }
 
-  type Tray = { binding: ComposerBinding; element: HTMLElement; key: string; count: number; collapsed: boolean };
-  const trays = new Map<HTMLTextAreaElement, Tray>();
-  function renderTray(tray: Tray, entries: QuoteAttachment[]) {
-    const { binding, element } = tray;
-    const t = copy(), root = element.shadowRoot!;
-    const key = JSON.stringify([locale(), ...entries.map(e => e.item)]);
-    if (tray.key === key) return;
-    tray.key = key;
-    root.querySelector<HTMLElement>(".status")!.textContent = "";
-    if (tray.count !== entries.length) tray.collapsed = collapseQuotes(entries.length);
-    tray.count = entries.length;
-    const toggle = root.querySelector<HTMLButtonElement>(".chip")!;
-    const list = root.querySelector<HTMLElement>(".list")!;
-    const status = root.querySelector<HTMLElement>(".status")!;
-    const expand = () => {
-      list.hidden = tray.collapsed;
-      toggle.hidden = !collapseQuotes(tray.count);
-      toggle.setAttribute("aria-expanded", String(!tray.collapsed));
-      toggle.querySelector("span")!.textContent = tray.collapsed ? quoteCount(tray.count, locale()) : t.collapseList;
-    };
-    toggle.onclick = () => { tray.collapsed = !tray.collapsed; expand(); };
-    expand();
-    const scrollTop = list.scrollTop;
-    list.replaceChildren();
-    for (const entry of entries) {
-      const { item } = entry;
-      const decoded = decodeAnnotation(item);
-      const file = decodeExternal(item);
-      const line = document.createElement("div");
-      line.className = "entry";
-      line.innerHTML = `<div class="content"><div class="line"><button class="source"></button><span class="line original"></span></div>
-        <button class="comment"></button></div><button class="edit" aria-label="${t.edit}">${pencil}</button>
-        <button class="remove" aria-label="${t.remove}">${removeIcon}</button>`;
-      const source = line.querySelector<HTMLButtonElement>(".source")!;
-      const original = line.querySelector<HTMLElement>(".original")!;
-      const reply = line.querySelector<HTMLButtonElement>(".comment")!;
-      const edit = line.querySelector<HTMLButtonElement>(".edit")!;
-      const del = line.querySelector<HTMLButtonElement>(".remove")!;
-      const open = () => openEditor(binding, entry, line.getBoundingClientRect());
-      if (file) {
-        const origin = file.origin;
-        const lines = origin.kind === "file" ? ` · L${origin.lineStart}${origin.lineEnd !== origin.lineStart ? "–" + origin.lineEnd : ""}` : "";
-        source.textContent = origin.file.requestedPath.split(/[\\/]/).pop() + lines;
-        source.title = t.openFile + " · " + origin.file.requestedPath;
-        source.onclick = () => { try { openFile(origin); } catch (cause) { status.textContent = reason(cause); } };
-      } else {
-        source.textContent = t.chat;
-        source.onclick = open;
-      }
-      if (decoded.kind === "editable") {
-        original.textContent = file?.text ?? originalText(decoded.annotation.quote);
-        reply.textContent = decoded.annotation.comment || t.missing;
-        edit.onclick = reply.onclick = open;
-        original.onclick = open;
-      } else {
-        original.textContent = item.title;
-        reply.textContent = decoded.reason;
-        edit.disabled = reply.disabled = true;
-      }
-      del.onclick = async () => {
-        del.disabled = true;
-        const outcome = await remove({ binding, id: item.id });
-        del.disabled = false;
-        if (outcome.kind !== "committed") status.textContent = outcome.reason;
-      };
-      list.append(line);
-    }
-    list.scrollTop = scrollTop;
+  const drafts = new Map<string, { input: HTMLTextAreaElement; key: string }>();
+  function showDraft(binding: ComposerBinding, entries: QuoteAttachment[]) {
+    const { agentId, input } = binding;
+    const key = JSON.stringify([locale(), entries.map(entry => entry.item)]);
+    const previous = drafts.get(agentId);
+    if (previous?.input === input && previous.key === key) return;
+    const lookup = (id: string) => entries.find(entry => entry.item.id === id)!;
+    pills!.set(agentId, {
+      items: entries.map(entry => entry.item),
+      edit: ({ item }) => openEditor(binding, lookup(item.id), input.getBoundingClientRect()),
+      async remove(item) {
+        const result = await remove({ binding, id: lookup(item.id).item.id });
+        if (result.kind !== "committed") throw new Error(result.reason);
+      },
+      openFile,
+    });
+    drafts.set(agentId, { input, key });
   }
+
   const concealNativePills = (binding: ComposerBinding, entries: QuoteAttachment[]) => {
     const root = binding.input.closest('[data-testid="message-input-root"]');
     if (!root) return;
@@ -483,30 +424,19 @@ export function installQuoteComposer({ owner, preferences, client, language, dis
 
     const previous = new Set(hidden);
     hidden.clear();
-    const active = new Set<HTMLTextAreaElement>();
-    if (current() && host) for (const pane of document.querySelectorAll<HTMLElement>(PANE)) {
+    const active = new Set<string>();
+    if (current() && host && pills) for (const pane of document.querySelectorAll<HTMLElement>(PANE)) {
       const binding = bindingFor(pane, client);
-      if (!binding?.card || binding.hostId !== owner.hostId || !host.hasAgent(binding.hostId, binding.agentId)) continue;
+      if (!binding || binding.hostId !== owner.hostId || !host.hasAgent(binding.hostId, binding.agentId)) continue;
       const entries = entriesFor(binding);
       if (!entries.length) continue;
-      const { input, card } = binding;
-      active.add(input);
-      let tray = trays.get(input);
-      if (!tray || tray.binding.agentId !== binding.agentId || tray.binding.anchor !== binding.anchor || tray.binding.wrapper !== binding.wrapper) {
-        tray?.element.remove();
-        const { element } = surface("-chip", `<div class="tray" contenteditable="false">
-          <button class="chip">${ANNOTATION_ICON}<span></span></button><div class="list"></div><div class="status" role="status"></div></div>`);
-        element.style.cssText = "display:block;min-width:0;max-width:100%;flex-shrink:0;align-self:stretch";
-        tray = { binding, element, key: "", count: 0, collapsed: false };
-        trays.set(input, tray);
-      }
-      if (tray.element.parentElement !== card) card.prepend(tray.element);
-      annotationPalette(tray.element, input);
-      renderTray(tray, entries);
+      showDraft(binding, entries);
+      active.add(binding.agentId);
       concealNativePills(binding, entries);
     }
-    for (const [input, tray] of trays) if (!active.has(input)) {
-      tray.element.remove(); trays.delete(input);
+    for (const agentId of drafts.keys()) if (!active.has(agentId)) {
+      pills?.set(agentId);
+      drafts.delete(agentId);
     }
     for (const node of previous) if (!hidden.has(node)) node.removeAttribute("data-paseo-quote-hidden");
     for (const node of hidden) node.setAttribute("data-paseo-quote-hidden", marker);
@@ -516,7 +446,7 @@ export function installQuoteComposer({ owner, preferences, client, language, dis
   const observer = new MutationObserver(records => {
     if (records.some(record => {
       const el = record.target;
-      if (!(el instanceof Element) || el.closest(CHAT + ",[data-paseo-quote-chip],[data-paseo-quote-editor],[data-paseo-quote]")) return false;
+      if (!(el instanceof Element) || el.closest(CHAT + ",[data-paseo-quote-editor],[data-paseo-quote]")) return false;
       if (el.closest('[data-testid="message-input-root"]') || el.matches(PANE + "," + TAB)) return true;
       if (record.type === "attributes") return el === document.body;
       return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(mounts) || node.querySelector(mounts)));
@@ -649,7 +579,8 @@ export function installQuoteComposer({ owner, preferences, client, language, dis
       window.removeEventListener("resize", viewport);
       window.removeEventListener("scroll", scroll, true);
       hide(); closeEditor(); styles.remove();
-      for (const tray of trays.values()) tray.element.remove();
+      for (const agentId of drafts.keys()) pills?.set(agentId);
+      drafts.clear();
       for (const node of hidden) node.removeAttribute("data-paseo-quote-hidden");
     },
   };

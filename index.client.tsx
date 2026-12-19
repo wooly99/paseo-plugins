@@ -1,6 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import { installMobile } from "./client/mobile";
+import { installDesktopPills } from "./client/draft-pills";
 import { installSelectionBar } from "./client/web";
 import { createAnnotationPreferences } from "./client/annotation-preferences";
 import { installAnnotationSettings } from "./client/annotation-settings";
@@ -14,9 +15,11 @@ export default function contribute(client: PluginClientContext) {
     subscribe: () => () => {}, dispose() {},
   };
   const removeSettings = installAnnotationSettings(client, preferences, language);
-  const removeBar = web ? installSelectionBar(client, preferences, language) : installMobile(client, preferences);
+  const pills = web ? installDesktopPills(client, language) : undefined;
+  const removeBar = pills ? installSelectionBar(client, preferences, language, pills) : installMobile(client, preferences);
   return () => {
     removeBar();
+    pills?.dispose();
     removeSettings(); language.dispose(); preferences.dispose();
   };
 }

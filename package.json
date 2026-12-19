@@ -1,7 +1,7 @@
 {
   "name": "@wooly99/paseo-quote-notes",
   "version": "0.3.0",
-  "description": "Reply to individual quotes in Paseo drafts and open a reusable side chat on desktop.",
+  "description": "Reply to individual quotes in Paseo drafts and open a reusable side chat on desktop and mobile.",
   "keywords": [
     "chat",
     "paseo",
