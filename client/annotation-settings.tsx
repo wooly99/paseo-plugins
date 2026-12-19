@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { useSettings } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
@@ -52,9 +53,14 @@ export function AnnotationSettings({ controller, language = englishLanguage }: {
     const next = { ...settings.values, [kind]: value };
     if (await settings.save(next, settings.revision)) controller.accept(next);
   };
-  return <SettingsSection title={copy.sectionTitle} info={copy.sectionInfo}>
+  const web = Platform.OS === "web";
+  const kinds: AnnotationKind[] = web ? annotationValuesSchema.keyof().options : ["chat"];
+  const info = web ? copy.sectionInfo : locale === "zh"
+    ? "复制聊天文字，再点输入框上方的「粘贴为引用」。此开关与桌面共用。"
+    : "Copy chat text and tap Paste as quote above the composer. This switch is shared with desktop.";
+  return <SettingsSection title={copy.sectionTitle} info={info}>
     <SettingsCard>
-      {settings.status === "ready" ? annotationValuesSchema.keyof().options.map((key) =>
+      {settings.status === "ready" ? kinds.map((key) =>
         <SettingsSwitch key={key} label={copy.kinds[key]} value={settings.values[key]} disabled={settings.saving} onValueChange={(value) => { void toggle(key, value); }} />
       ) : <SettingsRow label={settings.status === "loading" ? copy.loading : copy.unavailable} error={settings.status === "loading" ? undefined : settings.error} />}
       {settings.saveError ? <SettingsRow label={copy.unsaved} error={settings.saveError} /> : null}

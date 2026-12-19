@@ -89,9 +89,10 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
   } finally { dispose(); await f.close(); }
 });
 
-test("手机发送的注释可与桌面注释合并展开，保留代码缩进和评论", async () => {
+test("手机引用只包含选中的文字，能与桌面注释合并展开", async () => {
   const { converter } = await nativeHost();
-  const item = mobileQuote({ text: "first\n  second", code: { language: null } }, "检查缩进", "zh");
+  const item = mobileQuote("第一行\n\n第二行");
+  assert.equal(item.subtitle, undefined);
   const sent = converter(quoteAttachmentSchema.parse({
     kind: "plugin_resource", pluginId: "quote-notes", sourceId: QUOTE_SOURCE, sourceTitle: "引用", sourceIcon: "MessageSquareQuote", item,
   }));
@@ -104,7 +105,7 @@ test("手机发送的注释可与桌面注释合并展开，保留代码缩进�
     assert.equal(button.textContent, "2 条注释");
     button.click();
     assert.deepEqual([...shadow.querySelectorAll("pre")].map((node) => node.textContent),
-      [quote().text, "```\nfirst\n  second\n```\n\n检查缩进"]);
+      [quote().text, "> 第一行\n>\n> 第二行"]);
   } finally { dispose(); await f.close(); }
 });
 

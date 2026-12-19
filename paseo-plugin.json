@@ -1,11 +1,11 @@
 {
   "id": "quote-notes",
   "name": "Codex Style Annotations",
-  "description": "Add selected text from chat, files, or Markdown previews to a conversation with your comments.",
+  "description": "Paste copied chat text as a quote on mobile, or comment on selected text on desktop.",
   "translations": {
     "zh-CN": {
       "name": "Codex 风格注释",
-      "description": "把聊天、文件或 Markdown 预览中的选文连同评论添加到对话。"
+      "description": "手机上复制聊天文字，点「粘贴为引用」。桌面端可以选中文字添加注释。"
     }
   },
   "media": [

@@ -26,13 +26,13 @@ On Paseo 0.19.0 or later, **Ask in side pane** opens a child agent's native chat
 
 ## Mobile preview
 
-In the Paseo 0.22.0 app, allow the plugin on this device and open **Notes** above the composer. Choose **Pick a message**, long-press a passage, then tap **Keep selection**. You can also paste code or Markdown without file locations. Write a comment and tap **Add to draft**. Reopen **Notes** to edit or remove a draft note, or choose **Ask separately** to open a child chat. Phones show native attachment summaries after sending. The desktop capsule shows the full text.
+In the Paseo 0.22.0 app, allow the plugin on this device. Select text in a chat, tap **Copy**, then tap **Paste as quote** above the composer. Repeat to add more quotes. Your draft text stays in place. Write a comment in the composer and send when ready. Only the shared **Chat selections** switch appears on phones.
 
 ## Settings and requirements
 
 Paseo 0.11.4 or later with native plugin Settings support is required. Disable the original `quote` plugin before enabling this plugin. Existing `quote` annotations remain readable, and editing preserves their identity. The runtime ID remains `quote-notes`. No additional account or token is required.
 
-Open **Settings > Plugins > Codex Style Annotations > Annotation types** to choose capture sources. Chat, files and read-only code, and Markdown previews have separate switches, all enabled by default. These host settings affect new annotations. Saved annotations and chat side questions remain available. Read failures and save conflicts are visible and preserve saved values.
+On desktop, open **Settings > Plugins > Codex Style Annotations > Annotation types** to choose capture sources. Chat, files and read-only code, and Markdown previews have separate switches, all enabled by default. These host settings affect new annotations. Saved annotations and chat side questions remain available. Read failures and save conflicts are visible and preserve saved values.
 
 Settings, the selection toolbar, and the side-question editor follow Paseo's English or Chinese language setting. Other languages use English. Some annotation popovers still use Chinese labels, including the comment edit card and annotation summaries.
 
@@ -46,7 +46,7 @@ Resolve unconfirmed saves or deletions before reloading or disabling the plugin.
 
 ## Data access and compatibility
 
-The plugin runs as trusted code. It reads selections and source context, same-workspace agents and drafts, sent attachments, settings, and recent conversation text for message selection and side questions. The **Attach Quote** picker sends typed or pasted text to the connected host for preview. Annotations use Paseo's native draft store. Sending a draft or side question sends that content through the configured agent provider. Copy controls write to the clipboard. Source capture does not read the clipboard.
+The plugin runs as trusted code. It reads selections and source context, same-workspace agents and drafts, sent attachments, settings, and recent conversation text for desktop side questions. On phones, the plugin reads the clipboard only when you tap **Paste as quote**. The **Attach Quote** picker sends typed or pasted text to the connected host for preview. Annotations use Paseo's native draft store. Sending a draft or side question sends that content through the configured agent provider. Copy controls write to the clipboard. Desktop selection capture does not read the clipboard.
 
 Desktop adapters inspect app interfaces and fetch Paseo's own JavaScript bundles from the same origin. App updates can require compatibility updates. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting annotations.
 

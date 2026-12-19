@@ -9,7 +9,7 @@ export default function contribute(server: PluginServerContext) {
     if (!query.trim()) return { items: [] };
     const state = await settings.read();
     if (state.status !== "ready" || !state.values.chat) return { items: [] };
-    return { items: [mobileQuote({ text: query, code: null }, "")] };
+    return { items: [mobileQuote(query)] };
   });
   return () => {};
 }

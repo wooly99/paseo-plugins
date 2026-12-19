@@ -28,7 +28,7 @@ Adding an annotation does not send a message. You can collect several selections
 | File editor | Ask about a function or request a change to selected code. | One continuous text range, a path, line numbers, and a document fingerprint. |
 | Markdown preview | Ask for a rewrite of a paragraph as it appears in the preview. | Rendered text and a file path, without inferred source lines. |
 
-Capture does not read the clipboard. Browser-page capture is not supported.
+Desktop selection capture does not read the clipboard. Browser-page capture is not supported.
 
 Source navigation depends on the original content still being available. File highlighting requires matching content, including unsaved edits. Very long locator metadata can be refused.
 
@@ -59,7 +59,7 @@ If a save or deletion is unconfirmed, resolve the error before reloading or disa
 
 ## Choose sources and language
 
-Open **Settings > Plugins > Codex Style Annotations > Annotation types**. Chat, files and read-only code, and Markdown previews each have a switch. All three start enabled. Settings belong to the host installation. Turning a type off affects new annotations. Saved annotations and chat side questions remain available.
+On desktop, open **Settings > Plugins > Codex Style Annotations > Annotation types**. Chat, files and read-only code, and Markdown previews each have a switch. All three start enabled. Settings belong to the host installation. Turning a type off affects new annotations. Saved annotations and chat side questions remain available.
 
 Settings load at startup and are checked again before each addition. Read failures and save conflicts stay visible without resetting saved values.
 
@@ -73,13 +73,15 @@ The child agent uses the parent's provider, model, mode, and thinking level. It 
 
 ## On your phone
 
-Install the local `feat/mobile` checkout on your host. Connect the phone to the same host to share the three source settings. In **Settings > Plugins**, allow **Codex Style Annotations** on this device if prompted.
+Connect to a host running the local `feat/mobile` checkout. In **Settings > Plugins**, allow **Codex Style Annotations** on this device if prompted.
 
-1. In an existing chat, tap **Notes** above the composer, then **Pick a message** to see up to 12 recent messages.
-2. Long-press the passage, adjust the selection and tap **Keep selection**. For code or Markdown, choose the corresponding tab and paste the text. Pasted text carries no file location.
-3. Add a comment and tap **Add to draft**. Repeat for more passages. Reopen **Notes** to edit or remove draft entries. Sent messages show native attachment summaries on phones. Open them on desktop to read the full passages and comments.
+1. Long-press a passage in chat, adjust the selection, and tap **Copy**.
+2. Tap **Paste as quote** above the composer. Each tap adds one quote to the current draft and keeps any text you have already typed.
+3. Repeat for other passages. Write your comment directly in the chat input and send when ready.
 
-**Ask separately** opens a child chat with the passage and recent conversation context. To attach a passage alone, use **+ > Attach Quote**. This picker sends the text you enter to the connected Paseo host for preview. The plugin never reads the clipboard.
+Paseo 0.22 has no plugin hook for the native selection menu. The plugin reads the clipboard only when you tap **Paste as quote**. If clipboard access is unavailable, use **+ > Attach Quote** to paste manually. That picker sends the entered text to the connected host for preview.
+
+The phone shows only the **Chat selections** switch, shared with desktop. File and Markdown settings stay on desktop.
 
 ## Install
 
@@ -106,7 +108,7 @@ The plugin runs as trusted code. It reads selections, source context, same-works
 
 Desktop adapters inspect private app interfaces and fetch Paseo's own JavaScript bundles from the same origin. A Paseo update can require an adapter update. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting saved annotations.
 
-Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Paseo 0.22.0 on an Android emulator was used to check message selection, editing and removing draft notes, sending multiple notes and opening a separate chat. iOS remains untested.
+Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Android emulator checks with Paseo 0.22.0 covered copying selected text, adding multiple quotes, and sending them with existing draft text. iOS remains untested.
 
 ## Develop
 
