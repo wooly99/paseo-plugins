@@ -367,9 +367,8 @@ export function installQuoteComposer(options: { owner: InstallationOwner; discov
       }
       const decoded = decodeAnnotation(attachment.item), unsaved = pending.get(scope)?.get(id);
       const external = decodeExternal(attachment.item);
-      const terminal = external.kind === "external" && external.snapshot.origin.kind === "terminal" ? external.snapshot.origin : null;
-      const title = terminal ? `终端 · 缓冲区 ${terminal.start.y + 1}${terminal.end.y === terminal.start.y ? "" : `-${terminal.end.y + 1}`}` : attachment.item.title;
-      const ordinal = external.kind === "external" ? `${index + 1}. ${title}` : `${index + 1}.`, quote = external.kind === "external" ? external.snapshot.text : decoded.kind === "editable" ? decoded.annotation.quote : attachment.item.text;
+      const ordinal = external.kind === "external" ? `${index + 1}. ${attachment.item.title}` : `${index + 1}.`;
+      const quote = external.kind === "external" ? external.snapshot.text : decoded.kind === "editable" ? decoded.annotation.quote : attachment.item.text;
       const comment = unsaved?.comment ?? (decoded.kind === "editable" ? decoded.annotation.comment : "");
       if (row.label.textContent !== ordinal) row.label.textContent = ordinal;
       row.label.title = `${index + 1}. ${attachment.item.title}`;
@@ -692,7 +691,7 @@ export function installQuoteComposer(options: { owner: InstallationOwner; discov
         if (!active) return;
         const unavailable = (event: Event) => {
           const element = event.target instanceof Element ? event.target : null;
-          const root = element?.closest<HTMLElement>('[data-testid="workspace-file-pane"],[data-testid="git-diff-canvas-root"],[data-testid="terminal-surface"]');
+          const root = element?.closest<HTMLElement>('[data-testid="workspace-file-pane"]');
           if (currentHostId(window.location.href) === options.owner.hostId && root && root.getClientRects().length) listener({ kind: "unavailable", root, reason: reason(cause) });
         };
         document.addEventListener("pointerup", unavailable, true); document.addEventListener("keyup", unavailable, true);

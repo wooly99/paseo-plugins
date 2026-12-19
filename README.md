@@ -2,10 +2,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-`paseo-plugins` holds my maintained public Paseo plugins. Codex Style Annotations
-currently lives at the repository root. The plugin ID remains `quote-notes`.
+[wooly99](https://github.com/wooly99/paseo-plugins) independently maintains this fork of Codex Style Annotations. The Paseo plugin ID remains `quote-notes`.
 
-Give your Paseo agent the exact text you mean. Select a passage in a chat, file, Markdown preview, Diff, or terminal, add it to a conversation, and leave a comment.
+Select text in a chat, file, or Markdown preview, add it to a Paseo conversation, and leave a comment.
 
 ![Selected text, an optional comment, and a compact draft annotation. Interface illustration with sample content.](assets/preview.png)
 
@@ -21,19 +20,17 @@ Adding an annotation does not send a message. You can collect several selections
 
 ## Use text from your workspace
 
-![File, Diff, and terminal selections, with a toolbar that names the receiving chat. Interface illustrations with sample content.](assets/workspace-sources.png)
+![File and Markdown selections with a toolbar that names the receiving chat.](assets/workspace-sources.png)
 
 | Source | When to use it | What the annotation keeps |
 | --- | --- | --- |
 | Chat | Comment on a specific part of an agent's reply. | Selected rendered text and the host's Markdown serialization. |
 | File editor | Ask about a function or request a change to selected code. | One continuous text range, a path, line numbers, and a document fingerprint. |
 | Markdown preview | Ask for a rewrite of a paragraph as it appears in the preview. | Rendered text and a file path, without inferred source lines. |
-| Diff | Explain or revise a change on one side of a file. | A continuous range from one file and side in split or unified layout. |
-| Terminal | Attach the error or log lines that need attention. | Selected text, a terminal session, a buffer kind, and buffer coordinates. |
 
-Capture does not read the clipboard or send input to the terminal. Browser-page capture is not supported.
+Capture does not read the clipboard. Browser-page capture is not supported.
 
-Source navigation depends on the original content still being available. File highlighting requires matching content, including unsaved edits. Diff capture refuses mixed files, mixed sides, headers, and gaps. Reopening a Diff does not verify the original line position, and working comparison refs can change. Terminal output, resizing, closure, or reload can invalidate exact navigation. Very long locator metadata can be refused.
+Source navigation depends on the original content still being available. File highlighting requires matching content, including unsaved edits. Very long locator metadata can be refused.
 
 Saved text remains readable when the source location is lost. Draft annotations remain editable and removable.
 
@@ -45,7 +42,7 @@ The gallery illustrations use English labels for explanation. Some current runti
 
 ![Actual draft-summary interface with Chinese sample text, captured at a device scale factor of 3.](assets/interface/draft-summary.png)
 
-Draft and sent annotations collapse into a count capsule. Hover or focus a draft capsule to preview its entries, or click to keep it open. Open an entry's edit card to change its comment or delete the annotation. Saving an empty or whitespace-only comment removes the annotation. Canceling an edit keeps the saved annotation. Click a summary entry to return to its source while its position is still available.
+Draft annotations collapse into a count capsule. Hover or focus a draft capsule to preview its entries, or click to keep it open. Open an entry's edit card to change its comment or delete the annotation. Saving an empty or whitespace-only comment removes the annotation. Canceling an edit keeps the saved annotation. Click a summary entry to return to its source while its position is still available.
 
 | Action | Keyboard behavior |
 | --- | --- |
@@ -56,13 +53,13 @@ Draft and sent annotations collapse into a count capsule. Hover or focus a draft
 
 Sent annotations are read only. Their preview includes the comment as part of the complete text because Paseo no longer retains it as separate metadata after sending. Each sent entry has a copy control.
 
-Validated pending messages keep the same capsule through confirmation. Unsupported rows and rows shown before the native adapter is ready retain native attachment cards.
+The capsule supports Paseo 0.22's compact attachments. Images and files sent with annotations keep their native controls. Unrecognized layouts retain Paseo's original attachment display.
 
 If a save or deletion is unconfirmed, resolve the error before reloading or disabling the plugin. Retry text is held only in memory. Closing the card does not undo an operation already attempted.
 
 ## Choose sources and language
 
-Open **Settings > Plugins > Codex Style Annotations > Annotation types**. Chat, file, Diff, Markdown, and terminal capture each have a switch, and all five start enabled. Settings belong to the host installation. Turning a type off affects new annotations. Saved annotations and chat side questions remain available.
+Open **Settings > Plugins > Codex Style Annotations > Annotation types**. Chat, files and read-only code, and Markdown previews each have a switch. All three start enabled. Settings belong to the host installation. Turning a type off affects new annotations. Saved annotations and chat side questions remain available.
 
 Settings load at startup and are checked again before each addition. Read failures and save conflicts stay visible without resetting saved values.
 
@@ -70,28 +67,26 @@ Settings, the selection toolbar, and the side-question editor follow Paseo's Eng
 
 ## Ask a side question about chat text
 
-For a chat selection, choose **Ask in side chat** and enter a question. The child agent uses the parent's provider, model, mode, and thinking level. It receives the selection, the source message when available, and up to eight recent main-chat turns. Continue in the side panel or open it as a chat tab.
+Select chat text, choose **Ask in side pane**, and press Enter after typing your question. Paseo opens the child agent's native chat in a workspace pane on the right, keeping the main chat visible. Further questions open new tabs in that pane.
 
-Side questions from file, Markdown, Diff, and terminal selections are not supported.
+The child agent uses the parent's provider, model, mode, and thinking level. It receives the selection, the source message when available, and up to eight recent main-chat turns. Side questions require the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout) in Paseo 0.19.0 or later and are available only for chat selections.
 
 ## Install
 
 Paseo 0.11.4 or later with native plugin Settings support is required. Enable plugins in **Settings > Plugins**. If the original `quote` plugin is installed, disable it before enabling this plugin.
 
 ```bash
-paseo plugin disable quote
-paseo plugin add xzthemeofsss/quote-notes
+paseo plugin install git:wooly99/paseo-plugins --ref main
 ```
 
-Skip the disable command if `quote` is not installed. The runtime ID remains `quote-notes`. Existing `quote` annotations remain readable, and edits preserve their identity.
+If `quote-notes` is already installed, back up its settings before removing it to switch sources. Existing `quote` annotations remain readable, and edits preserve their identity.
 
-To install the source release directly, use:
+For local development, run these commands from the repository root. Reload after each change.
 
 ```bash
-paseo plugin add git:xzthemeofsss/paseo-plugins --ref v0.2.2
+paseo plugin install .
+paseo plugin reload quote-notes
 ```
-
-The marketplace uses its reviewed revision. The direct command above selects the `v0.2.2` source release.
 
 ## Data access and compatibility
 
@@ -99,7 +94,7 @@ The plugin runs as trusted code. It reads selections, source context, same-works
 
 Native adapters inspect private app interfaces and fetch Paseo's own JavaScript bundles from the same origin. A Paseo update can require an adapter update. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting saved annotations.
 
-The chat UI was checked on macOS with Paseo 0.11.4. Isolated browser checks against the installed 0.12.0-beta.3 renderer cover workspace capture, light and dark toolbars, compact layouts, language changes, and pending capsules. These checks do not certify every running client. Complete browser clients and mobile clients have not been independently verified. Mobile platforms use their system selection menu.
+Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Mobile platforms use their system selection menu.
 
 ## Develop
 
@@ -115,4 +110,4 @@ The gallery uses editable SVG sources and committed PNG exports. See [the asset 
 
 ## Credits and license
 
-This plugin is a fork of [paseo-quote by Chechulin Serhii](https://github.com/keefeere/paseo-quote). The original [MIT license](LICENSE) and copyright notice are preserved.
+This fork builds on [Codex Style Annotations by xzthemeofsss](https://github.com/xzthemeofsss/paseo-plugins) and [paseo-quote by Chechulin Serhii](https://github.com/keefeere/paseo-quote). The original [MIT license](LICENSE) and copyright notice are preserved.

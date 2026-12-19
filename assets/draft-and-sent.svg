@@ -9,28 +9,28 @@
     <text x="102" y="330" font-size="27" font-weight="600" fill="#202B27">1 annotation</text>
     <text x="673" y="330" font-size="29" text-anchor="middle" fill="#627069">×</text>
     <line x1="76" y1="354" x2="711" y2="354" stroke="#CFD7CF"/>
-    <text x="102" y="404" font-size="26" fill="#627069">1. Terminal output</text>
+    <text x="102" y="404" font-size="26" fill="#627069">1. README.md · Markdown</text>
     <text x="536" y="404" font-size="25" fill="#627069">Edit</text>
     <text x="603" y="404" font-size="25" fill="#627069">Remove</text>
-    <text x="102" y="458" font-size="28" fill="#202B27">Error: connection timed out</text>
-    <text x="102" y="508" font-size="26" fill="#627069">Check the service status.</text>
+    <text x="102" y="458" font-size="28" fill="#202B27">It stops after three attempts.</text>
+    <text x="102" y="508" font-size="26" fill="#627069">Does that include the first request?</text>
     <rect x="1299" y="282" width="224" height="49" rx="24.5" fill="#E4E9E2" stroke="#CFD7CF"/>
     <g transform="translate(1317 296)" fill="none" stroke="#627069" stroke-width="2" stroke-linejoin="round"><path d="M0 0h21v15H8l-8 6Z"/><path d="M5 5h11M5 9h7"/></g>
     <text x="1353" y="314" font-size="25" fill="#202B27">1 annotation</text>
     <rect x="864" y="353" width="660" height="224" rx="22" fill="#FFFFFF" stroke="#CFD7CF" stroke-width="2"/>
     <text x="890" y="399" font-size="27" font-weight="600" fill="#202B27">Annotations</text>
     <line x1="864" y1="423" x2="1524" y2="423" stroke="#CFD7CF"/>
-    <text x="890" y="468" font-size="26" fill="#627069">1. Terminal output</text>
+    <text x="890" y="468" font-size="26" fill="#627069">1. README.md · Markdown</text>
     <text x="1350" y="468" font-size="25" fill="#627069">Copy full text</text>
-    <text x="890" y="511" font-size="28" fill="#202B27">Error: connection timed out</text>
-    <text x="890" y="553" font-size="26" fill="#202B27">Check the service status.</text>
+    <text x="890" y="511" font-size="28" fill="#202B27">It stops after three attempts.</text>
+    <text x="890" y="553" font-size="26" fill="#202B27">Does that include the first request?</text>
     <text x="76" y="626" font-size="28" fill="#202B27">Edit comments or remove entries.</text>
     <text x="76" y="666" font-size="26" fill="#627069">Jump to the source while it is available.</text>
     <text x="864" y="626" font-size="28" fill="#202B27">Open the capsule to read or copy.</text>
     <text x="864" y="666" font-size="26" fill="#627069">Sent text is read only.</text>
     <line x1="76" y1="713" x2="1524" y2="713" stroke="#CFD7CF"/>
     <text x="76" y="766" font-size="28" fill="#202B27">Choose what you capture.</text>
-    <text x="76" y="809" font-size="26" fill="#627069">Each of the five source types has its own switch in plugin settings.</text>
+    <text x="76" y="809" font-size="26" fill="#627069">Chat, files, and Markdown previews each have a switch in plugin settings.</text>
     <text x="76" y="863" font-size="22" fill="#627069">Illustrated workflow with sample content; labels shown in English.</text>
   </g>
 </svg>

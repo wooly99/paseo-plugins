@@ -16,7 +16,7 @@ const file = { type: "uploaded_file", fileName: "keep.txt" };
 const defaults = { serverId: "host", agentId: "agent", messageId: "message", message: "Keep native body", images: ["image.png"], attachments: [quote(), file], isPending: false };
 type Props = Omit<typeof defaults, "attachments"> & { attachments: unknown[] };
 
-function fixture() {
+function fixture(compact = false) {
   const dom = new JSDOM('<main style="font-family:Arial;color:rgb(20,20,20);background:rgb(255,255,255)" data-testid="workspace-pane-one"></main><aside></aside>', { pretendToBeVisual: true });
   const doc = dom.window.document;
   Object.assign(globalThis, { document: doc, window: dom.window, IS_REACT_ACT_ENVIRONMENT: true });
@@ -28,9 +28,21 @@ function fixture() {
   function Frame({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) {
     return onPress ? h("button", { onClick: onPress }, children) : h("div", { "data-frame": "" }, children);
   }
+  function Chip({ entry }: { entry: { openLabel: string; type: string; detail: string; onRemove: null } }) {
+    return h("div", null, h("button", null, entry.openLabel, entry.type));
+  }
   const Native = memo(function Native(props: Props) {
     const [opened, open] = useState(false);
     useEffect(() => { mounts++; return () => { unmounts++; }; }, []);
+    if (compact) {
+      const chips = [...props.images, ...props.attachments].map((attachment, index) => {
+        const resource = (attachment as ReturnType<typeof quote>).externalResource;
+        const type = resource?.identifier ?? "file";
+        return h(Chip, { key: index, entry: { openLabel: resource?.title ?? "keep", type, detail: `引用 ${type}`, onRemove: null } });
+      });
+      return h("div", { "data-testid": "user-message", "aria-busy": props.isPending },
+        h("div", null, h("div", { "data-testid": "attachment-line" }, h("div", null, chips))), props.message);
+    }
     return h("div", { "data-testid": "user-message", "aria-busy": props.isPending }, h("div", null, h("div", null,
       props.images.length ? h("div", null, props.images.map((src) => h(Frame, { key: src, onPress: () => open(!opened) }, h("img", { src, alt: opened ? "opened" : "closed" })))) : null,
       props.attachments.length ? h("div", { "data-tray": "" }, props.attachments.map((attachment, index) => {
@@ -41,7 +53,7 @@ function fixture() {
       props.message.trim() ? h("div", { "data-testid": "user-message-trailing-row" }, h("button", { "data-copy": "", onClick: () => { bodyCopied = props.message; } }, "Copy")) : null));
   });
   const root = createRoot(doc.querySelector("main")!);
-  const capability: SentNative = { user: Native, frame: Frame, label: Label };
+  const capability: SentNative = compact ? { user: Native, chip: Chip } : { user: Native, frame: Frame, label: Label };
   return { dom, doc, Native, capability, counts: () => ({ mounts, unmounts }), copied: () => ({ bodyCopied, quoteCopied }),
     async render(props: Props = defaults, portal = false) {
       const content = h("div", { "data-message-id": "row-stream-id", style: { display: "flex", flexDirection: "column" } }, h(Native, props));
@@ -60,6 +72,20 @@ function controls(f: ReturnType<typeof fixture>) {
   const shadow = f.doc.querySelector<HTMLElement>('[data-paseo-sent-quotes="popup"]')!.shadowRoot!, panel = shadow.querySelector<HTMLElement>(".panel")!;
   return { element, shadow, button, panel };
 }
+
+test("Paseo 0.22 hides only verified quote chips between images and files, and removes the empty bubble for quote-only rows", async () => {
+  const f = fixture(true); await f.render();
+  const dispose = f.install();
+  try {
+    await tick();
+    assert.equal(controls(f).button.textContent, "1 条注释");
+    assert.deepEqual([...f.native().querySelectorAll("button")].map((chip) => chip.parentElement!.style.display), ["", "none", ""]);
+    await f.render({ ...defaults, images: [], message: "", attachments: [quote()] });
+    assert.equal(f.native().style.display, "none");
+    dispose();
+    assert.equal(f.native().style.display, "");
+  } finally { dispose(); await f.close(); }
+});
 
 for (const provider of ["quote", "quote-notes"]) {
   test(`${provider} mixed sent row keeps React state, native media/file/body/copy and token footer while exposing exact complete text`, async () => {

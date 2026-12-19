@@ -8,10 +8,12 @@ const NATIVE = '[data-testid="user-message"]';
 const OWNED = "data-paseo-sent-quotes";
 const HIDDEN = "data-paseo-sent-quote-hidden";
 const propsSchema = z.object({ serverId: z.string().min(1), agentId: z.string().min(1), messageId: z.string().min(1).optional(),
+  itemId: z.string().optional(), sender: z.unknown().optional(),
   message: z.string(), images: z.array(z.unknown()).default([]), attachments: z.array(z.unknown()).default([]), isPending: z.boolean().default(false) });
 const quoteSchema = z.object({ type: z.literal("text"), mimeType: z.literal("text/plain"), text: z.string(),
   externalResource: z.object({ provider: quotePluginIdSchema, resourceType: z.literal("quote"), id: z.string().uuid(),
     identifier: z.string(), title: z.string(), providerLabel: z.string() }) }).refine((item) => item.externalResource.identifier === `quote-${item.externalResource.id}`);
+const chipSchema = z.object({ entry: z.object({ type: z.string(), openLabel: z.string(), detail: z.string(), onRemove: z.null() }) });
 const fiberSchema = z.object({ tag: z.number().int(), child: z.unknown(), sibling: z.unknown(), return: z.unknown(),
   stateNode: z.unknown(), elementType: z.unknown(), memoizedProps: z.unknown(), memoizedState: z.unknown() });
 type Fiber = z.infer<typeof fiberSchema>;
@@ -114,7 +116,8 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
     return { current, rows };
   }
   function readRow(native: HTMLElement, commits?: Map<Root, Committed | undefined>): SentRow | undefined {
-    if (!capability) return;
+    const components = capability;
+    if (!components) return;
     const slot = native.parentElement;
     const row = slot?.matches("[data-message-id]") ? slot : slot?.parentElement;
     if (relinquished.has(native) || !slot || !row?.matches("[data-message-id]") || row.querySelectorAll(NATIVE).length !== 1 || !visible(native, slot)) return;
@@ -135,15 +138,18 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
     if (!localId?.trim() || (row.hasAttribute("data-history-row-id") && row.getAttribute("data-history-row-id") !== localId)) return;
     let identity: SentRowIdentity;
     if (props.messageId !== undefined) identity = { kind: "canonical", messageId: props.messageId };
-    else if (props.isPending) identity = { kind: "provisional", localId };
+    else if (props.isPending || props.itemId === localId) identity = { kind: "provisional", localId };
     else return;
+    // CompactMessageAttachments renders images first in the same row as files and quotes.
+    const compact = "chip" in components;
+    const offset = compact ? props.images.length : 0;
     const quotes = props.attachments.flatMap((attachment, index) => {
       const value = quoteSchema.safeParse(attachment);
-      return value.success ? [{ index, ...value.data.externalResource, text: value.data.text }] : [];
+      return value.success ? [{ index: index + offset, ...value.data.externalResource, text: value.data.text }] : [];
     });
     if (!quotes.length || new Set(quotes.map((quote) => quote.id)).size !== quotes.length) return;
     type Label = { title: string; subtitle: string; titleHosts: HTMLElement[] };
-    type Frame = { hosts: HTMLElement[]; labels: Label[] };
+    type Frame = { hosts: HTMLElement[]; labels: Label[]; chip?: unknown };
     const frames: Frame[] = [];
     const frameStack: { node: unknown; frame: Frame | null; label: Label | null; hostSeen: boolean }[] = [{ node: owner.child, frame: null, label: null, hostSeen: false }];
     const descendants = new Set<unknown>();
@@ -156,40 +162,68 @@ export function installSentQuotes(options: { owner: InstallationOwner; discover?
       if (node.sibling !== null) frameStack.push({ ...entry, node: node.sibling });
       if (node.tag === 4 || ((node.tag === 22 || node.tag === 23) && node.memoizedState !== null)) return;
       let frame = entry.frame, label = entry.label, hostSeen = entry.hostSeen;
-      if (node.elementType === capability.frame) {
+      if (compact && node.elementType === components.chip) {
+        frame = { hosts: [], labels: [], chip: node.memoizedProps }; frames.push(frame);
+      } else if (!compact && node.elementType === components.frame) {
         if (frame) return;
         const value = z.object({ onPress: z.unknown().optional() }).safeParse(node.memoizedProps);
         if (!value.success) return;
         if (value.data.onPress !== undefined) continue;
         frame = { hosts: [], labels: [] }; label = null; hostSeen = false; frames.push(frame);
       }
-      if (frame && node.elementType === capability.label) {
+      if (!compact && frame && node.elementType === components.label) {
         const props = z.object({ title: z.string(), subtitle: z.string() }).safeParse(node.memoizedProps);
         if (!props.success) return;
         label = { ...props.data, titleHosts: [] }; frame.labels.push(label);
       }
       if (frame && isElement(node.stateNode) && !hostSeen) { frame.hosts.push(node.stateNode); hostSeen = true; }
+      if (compact && hostSeen) continue;
       if (label && isElement(node.stateNode)) {
         const text = z.object({ children: z.string() }).safeParse(node.memoizedProps);
         if (text.success && text.data.children === label.title && node.stateNode.textContent === label.title) label.titleHosts.push(node.stateNode);
       }
       if (node.child !== null) frameStack.push({ node: node.child, frame, label, hostSeen });
     }
-    if (frames.length !== props.attachments.length || frames.some((frame) => frame.hosts.length !== 1 || frame.labels.length !== 1)) return;
+    if (frames.length !== offset + props.attachments.length || frames.some((frame) => frame.hosts.length !== 1 || (!compact && frame.labels.length !== 1))) return;
     const nodes = frames.flatMap((frame) => frame.hosts);
     const tray = nodes[0]?.parentElement;
     if (!tray || !native.contains(tray) || tray.children.length !== nodes.length ||
-        nodes.some((frame, index) => relinquished.has(frame) || frame.parentElement !== tray || tray.children[index] !== frame || frame.querySelector("button,[role=button],input,textarea"))) return;
-    if (quotes.some((quote) => {
-      const frame = frames[quote.index], label = frame.labels[0];
-      return label.titleHosts.length !== 1 || !frame.hosts[0].contains(label.titleHosts[0]) || label.title !== quote.title || label.subtitle !== `${quote.providerLabel} ${quote.identifier}` ||
-        !frame.hosts[0].textContent?.includes(quote.title) || !frame.hosts[0].textContent?.includes(label.subtitle);
-    })) return;
-    const rootOnly = !props.message.trim() && props.images.length === 0 && quotes.length === props.attachments.length &&
-      !native.querySelector('button,[role="button"],input,textarea,select,a[href],img,video,audio,canvas,[data-message-text],[data-testid="user-message-trailing-row"]');
+        nodes.some((frame, index) => relinquished.has(frame) || frame.parentElement !== tray || tray.children[index] !== frame)) return;
+    let hidden = quotes.map((quote) => nodes[quote.index]);
+    let labelText: HTMLElement;
+    const onlyQuotes = props.images.length === 0 && quotes.length === props.attachments.length;
+    const line = compact ? tray.parentElement : null;
+    if (compact) {
+      if (!line?.matches('[data-testid="attachment-line"]')) return;
+      for (const quote of quotes) {
+        const chip = chipSchema.safeParse(frames[quote.index].chip);
+        if (!chip.success) return;
+        const { type, openLabel, detail } = chip.data.entry;
+        if (type !== quote.identifier || openLabel !== quote.title || detail !== `${quote.providerLabel} ${quote.identifier}` ||
+            !nodes[quote.index].textContent?.includes(type)) return;
+      }
+      labelText = hidden[0].querySelector<HTMLElement>('[dir="auto"]') ?? hidden[0];
+      // Hide the fixed-height row and its margin only when there is no other attachment.
+      if (onlyQuotes) {
+        const wrapper = line.parentElement;
+        hidden = [wrapper && wrapper !== native && wrapper.childElementCount === 1 ? wrapper : line];
+        if (relinquished.has(hidden[0])) return;
+      }
+    } else {
+      if (nodes.some((frame) => frame.querySelector("button,[role=button],input,textarea"))) return;
+      if (quotes.some((quote) => {
+        const frame = frames[quote.index], label = frame.labels[0];
+        return label.titleHosts.length !== 1 || !frame.hosts[0].contains(label.titleHosts[0]) || label.title !== quote.title || label.subtitle !== `${quote.providerLabel} ${quote.identifier}` ||
+          !frame.hosts[0].textContent?.includes(quote.title) || !frame.hosts[0].textContent?.includes(label.subtitle);
+      })) return;
+      labelText = frames[quotes[0].index].labels[0].titleHosts[0];
+    }
+    const rootOnly = !props.sender && !props.message.trim() && onlyQuotes &&
+      [...native.querySelectorAll('button,[role="button"],input,textarea,select,a[href],img,video,audio,canvas,[data-message-text],[data-testid="user-message-trailing-row"]')]
+        .every((control) => line?.contains(control));
     if (root.current !== current) return;
-    return { serverId: props.serverId, agentId: props.agentId, row, localId, identity, pending: props.isPending, native, slot, root, current, labelText: frames[quotes[0].index].labels[0].titleHosts[0],
-      quotes: quotes.map(({ id, title, text }) => ({ id, title, text })), frames: quotes.map((quote) => nodes[quote.index]), rootOnly,
+    return { serverId: props.serverId, agentId: props.agentId, row, localId, identity, pending: props.isPending, native, slot, root, current, labelText,
+      quotes: quotes.map(({ id, title, text }) => ({ id, title, text })), frames: hidden, rootOnly,
       content: JSON.stringify([props.serverId, props.agentId, props.message, props.images, props.attachments, rootOnly]) };
   }
   function sameRow(a: SentRow, b: SentRow): boolean {

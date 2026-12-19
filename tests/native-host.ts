@@ -28,9 +28,7 @@ for (const chunk of bundle.split(/(?=__d\(function\()/)) {
 }
 const ids = resolveModuleIds(bundle, MODULE_SIGNATURES);
 const extras = resolveModuleIds(bundle, {
-  migration: ["PersistedDraftStoreSchema", "migratePersistedState"],
   persistence: ["createDraftPersistStorage", "DRAFT_PERSIST_INTERVAL_MS"],
-  validatedStorage: ["createValidatedPersistStorage"],
   publication: ["AfterPaintPublication", "browserAfterPaintScheduler"],
   focus: ["resolveKeyboardFocusScope"],
 });
@@ -72,25 +70,20 @@ export async function nativeHost(seed: ReadonlyMap<string, string> = new Map()) 
   overrides.set(dependency(itemIds.items, 0), { z });
   overrides.set(dependency(ids.attachment, 1), load(itemIds.items));
   overrides.set(dependency(ids.draft, 1), load(ids.attachment));
-  overrides.set(dependency(ids.draft, 2), { z });
   overrides.set(dependency(ids.keys, 0), { generateMessageId: () => "fixture-message" });
-  overrides.set(dependency(extras.migration, 0), load(ids.keys));
-  overrides.set(dependency(extras.migration, 1), { z });
-  overrides.set(dependency(extras.migration, 2), load(ids.draft));
-  overrides.set(dependency(extras.validatedStorage, 0), { z });
-  overrides.set(dependency(ids.store, 0), { create });
-  overrides.set(dependency(ids.store, 1), { persist });
-  overrides.set(dependency(ids.store, 2), { __esModule: true, default: adapter });
-  overrides.set(dependency(ids.store, 3), {});
-  overrides.set(dependency(ids.store, 4), { garbageCollectAttachments: async () => {} });
-  overrides.set(dependency(ids.store, 5), { collectRetainedAttachmentIds: () => [] });
-  overrides.set(dependency(ids.store, 6), { useCreateFlowStore: { getState: () => ({ pendingByDraftId: {} }) } });
-  overrides.set(dependency(ids.store, 7), { useSessionStore: sessionStore });
-  overrides.set(dependency(ids.store, 8), { useWorkspaceAttachmentsStore: { getState: () => ({ attachmentsByScope: {} }) } });
-  overrides.set(dependency(ids.store, 9), load(ids.draft));
-  overrides.set(dependency(ids.store, 10), load(extras.migration));
-  overrides.set(dependency(ids.store, 11), load(extras.persistence));
-  overrides.set(dependency(ids.store, 12), load(extras.validatedStorage));
+  // Metro changed the draft store's dependency order between Paseo 0.11 and 0.22.
+  const modern = dependency(ids.store, 2) === extras.persistence;
+  const slots = modern
+    ? { create: 12, persist: 13, storage: 0, gc: 6, retained: 7, flow: 8, workspace: 10 }
+    : { create: 0, persist: 1, storage: 2, gc: 4, retained: 5, flow: 6, workspace: 8 };
+  if (!modern) overrides.set(dependency(ids.store, 3), {});
+  overrides.set(dependency(ids.store, slots.create), { create });
+  overrides.set(dependency(ids.store, slots.persist), { persist });
+  overrides.set(dependency(ids.store, slots.storage), { __esModule: true, default: adapter });
+  overrides.set(dependency(ids.store, slots.gc), { garbageCollectAttachments: async () => {} });
+  overrides.set(dependency(ids.store, slots.retained), { collectRetainedAttachmentIds: () => [] });
+  overrides.set(dependency(ids.store, slots.flow), { useCreateFlowStore: { getState: () => ({ pendingByDraftId: {} }) } });
+  overrides.set(dependency(ids.store, slots.workspace), { useWorkspaceAttachmentsStore: { getState: () => ({ attachmentsByScope: {} }) } });
   overrides.set(ids.sessions, { useSessionStore: sessionStore });
   const host = createDraftHost(load, ids);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -107,7 +100,7 @@ export function nativePluginCapabilities(paseo: object) {
   const definition = registered.get(id);
   if (!definition) throw new Error("Missing installed plugin capabilities module");
   const module = { exports: {} };
-  definition.factory(globalThis, () => ({}), undefined, undefined, module, module.exports, definition.dependencies);
+  definition.factory(globalThis, () => ({ getPluginClientApi: (plugin: object) => plugin }), undefined, undefined, module, module.exports, definition.dependencies);
   const capabilities = z.object({ createPluginCapabilities: callable }).parse(module.exports);
   return z.object({ paseo: z.unknown() }).parse(capabilities.createPluginCapabilities({ paseo }, {}));
 }

@@ -1,7 +1,7 @@
 {
-  "name": "@xzthemeofsss/paseo-quote-notes",
-  "version": "0.2.2",
-  "description": "Annotate selected chat, file, Markdown, Diff, and terminal text in Paseo with comments.",
+  "name": "@wooly99/paseo-quote-notes",
+  "version": "0.3.0",
+  "description": "Add selected chat text, code, or Markdown previews to a Paseo conversation with comments.",
   "keywords": [
     "chat",
     "paseo",
@@ -9,15 +9,16 @@
     "quote",
     "reply"
   ],
-  "homepage": "https://github.com/xzthemeofsss/paseo-plugins#readme",
-  "bugs": {
-    "url": "https://github.com/xzthemeofsss/paseo-plugins/issues"
-  },
+  "homepage": "https://github.com/wooly99/paseo-plugins#readme",
   "license": "MIT",
-  "author": "xzthemeofsss",
+  "author": "wooly99",
+  "contributors": [
+    "xzthemeofsss",
+    "Chechulin Serhii"
+  ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xzthemeofsss/paseo-plugins.git"
+    "url": "git+https://github.com/wooly99/paseo-plugins.git"
   },
   "files": [
     "paseo-plugin.json",
@@ -33,7 +34,7 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.11.2",
+    "@getpaseo/plugin": "0.22.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.5",

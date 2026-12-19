@@ -5,7 +5,7 @@ The three illustrated gallery images are 1600 by 900 pixels. `icon.png` is 512 b
 | File | Purpose |
 | --- | --- |
 | `preview` | Selected text, its optional comment, the asymmetric marker, and the draft capsule. |
-| `workspace-sources` | File, Diff, and terminal examples with the receiving-chat toolbar. |
+| `workspace-sources` | File and Markdown preview examples with the receiving-chat toolbar. |
 | `draft-and-sent` | Illustrations of draft editing, sent text, and source-type settings. |
 | `icon` | Original highlighted-text and annotation-marker design. |
 | `interface/draft-summary.png` | Actual current draft-summary interface with Chinese sample text. |

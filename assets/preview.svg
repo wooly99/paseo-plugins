@@ -15,10 +15,8 @@
     </g>
     <g font-size="25" fill="#627069">
       <text x="76" y="537">Chat</text>
-      <text x="171" y="537">File</text>
-      <text x="253" y="537">Markdown</text>
-      <text x="410" y="537">Diff</text>
-      <text x="487" y="537">Terminal</text>
+      <text x="171" y="537">Files and code</text>
+      <text x="375" y="537">Markdown preview</text>
     </g>
     <line x1="76" y1="566" x2="651" y2="566" stroke="#CFD7CF"/>
     <text x="76" y="630" font-size="28" fill="#202B27">Select text. Add to your draft.</text>

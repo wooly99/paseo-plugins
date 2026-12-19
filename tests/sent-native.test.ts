@@ -3,8 +3,7 @@ import { test } from "node:test";
 import { compileFunction } from "node:vm";
 import { createContext, memo } from "react";
 import { z } from "zod";
-import { resolveModuleIds } from "../client/host-draft-bridge";
-import { discoverSentNative, inspectSentNative, SENT_MODULES } from "../client/sent-native";
+import { discoverSentNative, inspectSentNative, resolveSentModuleIds } from "../client/sent-native";
 import { bundle, bundlePath } from "./native-host";
 import { JSDOM } from "jsdom";
 
@@ -26,19 +25,25 @@ function nativeExports(id: number) {
   return exports;
 }
 
-test("installed Paseo bundle resolves and validates original native UserMessage/Frame/Label references", () => {
-  const ids = resolveModuleIds(bundle, SENT_MODULES);
+test("installed Paseo bundle resolves and validates native message and attachment references", () => {
+  const ids = resolveSentModuleIds(bundle);
   const message = nativeExports(ids.message), attachment = nativeExports(ids.attachment);
   const native = inspectSentNative(message, attachment);
-  assert.equal(native.user, message.UserMessage); assert.equal(native.frame, attachment.AttachmentFrame); assert.equal(native.label, attachment.AttachmentLabel);
-  assert.throws(() => resolveModuleIds(bundle + bundle, SENT_MODULES), /不明确/);
+  assert.equal(native.user, message.UserMessage);
+  if ("chip" in native) {
+    assert.equal(native.chip, attachment.AttachmentChip);
+    assert.throws(() => inspectSentNative(message, { ...attachment, AttachmentChip: () => null }), /已变化/);
+  } else {
+    assert.equal(native.frame, attachment.AttachmentFrame); assert.equal(native.label, attachment.AttachmentLabel);
+    assert.throws(() => inspectSentNative(message, { ...attachment, AttachmentLabel: () => null }), /已变化/);
+  }
+  assert.throws(() => resolveSentModuleIds(bundle + bundle), /不明确/);
   assert.throws(() => inspectSentNative({ ...message, UserMessage: memo(() => null) }, attachment), /已变化/);
-  assert.throws(() => inspectSentNative(message, { ...attachment, AttachmentLabel: () => null }), /已变化/);
   assert.match(bundlePath, /index-.*\.js$/);
 });
 
 test("running same-origin scripts discover the original native references and honor abort", async () => {
-  const ids = resolveModuleIds(bundle, SENT_MODULES);
+  const ids = resolveSentModuleIds(bundle);
   const message = nativeExports(ids.message), attachment = nativeExports(ids.attachment);
   const dom = new JSDOM('<script src="https://other.test/ignored.js"></script><script src="/current-app.js"></script>', { url: "https://paseo.test/" });
   const prior = { window: Reflect.get(globalThis, "window"), document: Reflect.get(globalThis, "document"), fetch: globalThis.fetch, require: Reflect.get(globalThis, "__r") };
@@ -49,7 +54,7 @@ test("running same-origin scripts discover the original native references and ho
   });
   try {
     const native = await discoverSentNative(new AbortController().signal);
-    assert.equal(native.user, message.UserMessage); assert.equal(native.frame, attachment.AttachmentFrame);
+    assert.deepEqual(native, inspectSentNative(message, attachment));
     assert.deepEqual(requests, ["https://paseo.test/current-app.js"]);
     const abort = new AbortController(); abort.abort();
     await assert.rejects(discoverSentNative(abort.signal), /已关闭/);

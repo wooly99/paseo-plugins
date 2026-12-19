@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { compileFunction } from "node:vm";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -11,7 +12,7 @@ import { nativeHost } from "./native-host";
 import { fixtureOwner, setup, settle } from "./dom";
 import type { AnnotationPreferences } from "../client/annotation-preferences";
 
-const bundled = build({ entryPoints: [new URL("../client/web.ts", import.meta.url).pathname], bundle: true, write: false, platform: "node", format: "cjs", external: ["react-native", "./quote-composer", "./host-draft-bridge"] });
+const bundled = build({ entryPoints: [fileURLToPath(new URL("../client/web.ts", import.meta.url))], bundle: true, write: false, platform: "node", format: "cjs", external: ["react-native", "./quote-composer", "./host-draft-bridge"] });
 async function selectionBar(host: DraftHost, discoverOwner: (input: { signal: AbortSignal }) => Promise<InstallationOwner> = async () => fixtureOwner) {
   const result = await bundled;
   const module = { exports: {} };
@@ -22,17 +23,17 @@ async function selectionBar(host: DraftHost, discoverOwner: (input: { signal: Ab
     if (name === "./host-draft-bridge") return { ...draftBridge, discoverInstallationOwner: discoverOwner };
     return nativeRequire(name);
   }, module, module.exports);
-  return z.object({ installSelectionBar: z.custom<(client: { paseo: unknown; openPanel: (...args: unknown[]) => void }, preferences?: AnnotationPreferences) => () => void>((value) => typeof value === "function") }).parse(module.exports).installSelectionBar;
+  return z.object({ installSelectionBar: z.custom<(client: { paseo: unknown; workspaceLayout?: (workspaceId: string) => unknown }, preferences?: AnnotationPreferences) => () => void>((value) => typeof value === "function") }).parse(module.exports).installSelectionBar;
 }
 
 test("two installed toolbars follow their host route and preferences without reinstalling", async () => {
   const { host } = await nativeHost();
   const { dom, anchor } = setup();
   const secondOwner = draftBridge.installationOwnerSchema.parse({ hostId: "second-host" });
-  const values = { chat: false, file: true, diff: true, markdown: true, terminal: true };
+  const values = { chat: false, file: true, markdown: true };
   const disabled: AnnotationPreferences = { state: () => ({ status: "ready", values }), refresh: async () => {}, accept() {}, enabled: (kind) => values[kind], check: async () => ({ allowed: false, reason: "disabled" }), subscribe: () => () => {}, dispose() {} };
-  const first = (await selectionBar(host))({ paseo: {}, openPanel() {} });
-  const second = (await selectionBar(host, async () => secondOwner))({ paseo: {}, openPanel() {} }, disabled);
+  const first = (await selectionBar(host))({ paseo: {} });
+  const second = (await selectionBar(host, async () => secondOwner))({ paseo: {} }, disabled);
   try {
     await settle();
     const rect = new dom.window.DOMRect(100, 100, 100, 20);
@@ -43,6 +44,7 @@ test("two installed toolbars follow their host route and preferences without rei
     anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
     assert.equal(visible().length, 1);
     assert.equal(visible()[0].shadowRoot?.querySelector<HTMLButtonElement>('[data-action="quote"]')?.disabled, false);
+    assert.equal(visible()[0].shadowRoot?.querySelector<HTMLButtonElement>('[data-action="side"]')?.hidden, true);
     dom.window.history.replaceState({}, "", "/h/second-host/workspace/workspace-one");
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
@@ -58,11 +60,40 @@ test("unload before installation discovery resolves cannot install DOM effects",
   let resolveOwner: ((owner: InstallationOwner) => void) | undefined;
   let startup: AbortSignal | undefined;
   const install = await selectionBar(host, ({ signal }) => { startup = signal; return new Promise((resolve) => { resolveOwner = resolve; }); });
-  const cleanup = install({ paseo: {}, openPanel() {} });
+  const cleanup = install({ paseo: {} });
   cleanup(); assert.equal(startup?.aborted, true);
   resolveOwner?.(fixtureOwner); await settle();
   assert.equal(dom.window.document.querySelector("[data-paseo-quote],[data-paseo-quote-chip],[data-paseo-sent-quotes]"), null);
   await host.flush(); dom.window.close();
+});
+
+test("侧边提问在同一工作区的右侧窗格打开原生子 Agent", async () => {
+  const { host } = await nativeHost();
+  const { dom, anchor } = setup();
+  const opened: unknown[] = [];
+  const parent = { refresh: async () => ({ agent: { workspaceId: "ws", provider: "codex" } }), timeline: { refetch: async () => ({ entries: [] }) } };
+  const cleanup = (await selectionBar(host))({
+    paseo: {
+      agents: { ref: () => parent },
+      workspaces: { ref: () => ({ agents: { create: async () => ({ id: "child" }) } }) },
+    },
+    workspaceLayout: (workspaceId) => ({ open: (...args: unknown[]) => opened.push([workspaceId, ...args]) }),
+  });
+  try {
+    await settle();
+    const rect = new dom.window.DOMRect(100, 100, 100, 20);
+    dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: () => rect });
+    dom.window.Range.prototype.getBoundingClientRect = () => rect;
+    const range = dom.window.document.createRange(); range.selectNodeContents(anchor); dom.window.getSelection()?.addRange(range);
+    anchor.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true })); await settle();
+    const toolbar = dom.window.document.querySelector("[data-paseo-quote]")!;
+    const side = toolbar.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="side"]')!;
+    assert.equal(side.hidden, false);
+    side.click();
+    toolbar.querySelector("textarea")!.value = "解释一下";
+    toolbar.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="ask"]')!.click(); await settle();
+    assert.deepEqual(opened, [["ws", { panelId: "paseo/agent", params: { agentId: "child" } }, { placement: { type: "beside" } }]]);
+  } finally { cleanup(); await host.flush(); dom.window.close(); }
 });
 
 test("两文字入口立即添加、紧凑评论、连续输入，Enter/Esc/IME 不发送 Agent", async () => {
@@ -70,7 +101,7 @@ test("两文字入口立即添加、紧凑评论、连续输入，Enter/Esc/IME 
   const { dom, input, anchor, binding } = setup();
   const install = await selectionBar(host);
   let sent = 0;
-  const cleanup = install({ paseo: { agents: { ref: () => ({ send: () => { sent += 1; } }) } }, openPanel: () => {} });
+  const cleanup = install({ paseo: { agents: { ref: () => ({ send: () => { sent += 1; } }) } }, workspaceLayout: () => ({}) });
   await settle();
   const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
   dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
@@ -82,7 +113,7 @@ test("两文字入口立即添加、紧凑评论、连续输入，Enter/Esc/IME 
   await settle();
   const toolbar = dom.window.document.querySelector("[data-paseo-quote]");
   const shadow = toolbar?.shadowRoot;
-  assert.deepEqual(Array.from(shadow?.querySelectorAll(".bar button") ?? []).map((button) => button.textContent), ["Add to chat", "Ask in side chat"]);
+  assert.deepEqual(Array.from(shadow?.querySelectorAll(".bar button") ?? []).map((button) => button.textContent), ["Add to chat", "Ask in side pane"]);
   assert.equal(shadow?.querySelector('[data-action="reply"],[data-action="send"],[data-action="copy"]'), null);
   const quote = shadow?.querySelector('[data-action="quote"]');
   if (!(quote instanceof dom.window.HTMLButtonElement)) throw new Error("Missing add action");
@@ -141,7 +172,7 @@ test("评论保存失败保留文本并重试同 ID，完成按钮 Escape 的 na
     hasAgent(hostId, agentId) { if (failSession) throw new Error("fixture session schema"); return host.hasAgent(hostId, agentId); },
     flush: async () => { if (fail) throw new Error("fixture disk"); await host.flush(); },
   };
-  const cleanup = (await selectionBar(controlled))({ paseo: {}, openPanel: () => {} });
+  const cleanup = (await selectionBar(controlled))({ paseo: {} });
   await settle();
   const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
   dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });
@@ -200,7 +231,7 @@ test("评论保存失败保留文本并重试同 ID，完成按钮 Escape 的 na
 test("选区按钮的 Escape 不打断 Agent，失焦和 Escape 完成后保留同一注释", async () => {
   const { host, resolveKeyboardFocusScope } = await nativeHost();
   const { dom, input, anchor, binding } = setup();
-  const cleanup = (await selectionBar(host))({ paseo: {}, openPanel: () => {} });
+  const cleanup = (await selectionBar(host))({ paseo: {}, workspaceLayout: () => ({}) });
   await settle();
   const rect = { left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20, x: 100, y: 100, toJSON: () => ({}) };
   dom.window.Range.prototype.getClientRects = () => Object.assign([rect], { item: (index: number) => index === 0 ? rect : null });

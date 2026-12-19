@@ -471,7 +471,8 @@ function installOwnedSelectionBar(client: PluginClientContext, owner: Installati
  const hide = () => { interaction = { kind: "hidden" }; host.style.setProperty("display", "none", "important"); };
  const showBar = (snapshot: Snapshot) => {
   interaction = { kind: "selection", snapshot };
-  receiverSwitch.hidden = true; button("side").hidden = false;
+  receiverSwitch.hidden = true;
+  button("side").hidden = typeof client.workspaceLayout !== "function";
   panel.setAttribute("data-mode", "bar");
   host.setAttribute("contenteditable", "true");
   button("side").disabled = !snapshot.agentId;
@@ -601,7 +602,10 @@ function installOwnedSelectionBar(client: PluginClientContext, owner: Installati
   button("cancel").disabled = true;
   void startSideChat(client.paseo, { agentId, quote: formatQuote(current.snapshot.source), question: field.value }).then((side) => {
    if (disposed) return;
-   client.openPanel("side-chat", { workspaceId: side.workspaceId, agentId: side.agentId, location: "explorer" });
+   client.workspaceLayout(side.workspaceId).open(
+    { panelId: "paseo/agent", params: { agentId: side.agentId } },
+    { placement: { type: "beside" } },
+   );
    hide();
   }).catch((cause: unknown) => {
    if (disposed) return;
