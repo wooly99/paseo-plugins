@@ -644,6 +644,30 @@ test("external source ownership preserves the offered recipient and its draft ke
   } finally { plugin.dispose(); await host.flush(); dom.window.close(); }
 });
 
+test("Paseo 0.22 多条注释共用附件行，隐藏编号并保留其他附件", async () => {
+  const { host } = await nativeHost();
+  const { binding, wrapper, dom } = setup();
+  const entries = ["one", "two"].map((text) => makeQuote(text, text, dom.window.location.href));
+  host.save(host.key(binding.hostId, binding.agentId), { text: "", attachments: entries });
+  const tray = dom.window.document.createElement("div");
+  tray.dataset.testid = "composer-attachment-tray";
+  tray.innerHTML = `<div data-testid="attachment-line"><div aria-hidden="true">${entries.map(({ item }) =>
+    `<div><button role="button"><span>${item.identifier}</span></button></div>`).join("")}</div></div>`;
+  wrapper.prepend(tray);
+  const plugin = installQuoteComposer({ owner: fixtureOwner, discover: async () => host });
+  try {
+    await settle();
+    assert.equal(tray.hasAttribute("data-paseo-quote-hidden"), true);
+    const group = tray.firstElementChild!.firstElementChild!;
+    for (const chip of group.children) chip.setAttribute("data-testid", "composer-plugin-resource-attachment-pill");
+    group.removeAttribute("aria-hidden");
+    const file = dom.window.document.createElement("div"); file.textContent = "keep.png"; group.append(file);
+    await settle();
+    assert.equal(tray.hasAttribute("data-paseo-quote-hidden"), false);
+    assert.deepEqual([...group.children].map((chip) => chip.hasAttribute("data-paseo-quote-hidden")), [true, true, false]);
+  } finally { plugin.dispose(); await host.flush(); dom.window.close(); }
+});
+
 test("chip 从原生草稿派生计数、只读预览、Esc 避开宿主 window 捕获、按 ID 移除和清理", async () => {
   const { host, resolveKeyboardFocusScope } = await nativeHost();
   const { binding, input, anchor, wrapper, dom } = setup();

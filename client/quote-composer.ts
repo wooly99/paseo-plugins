@@ -414,21 +414,32 @@ export function installQuoteComposer(options: { owner: InstallationOwner; discov
   const concealNativePills = (projection: Projection, entries: QuoteAttachment[]) => {
     const root = projection.binding.input.closest('[data-testid="message-input-root"]');
     if (!root) return;
-    const pills = Array.from(root.querySelectorAll('[data-testid="composer-plugin-resource-attachment-pill"]'));
-    for (const entry of entries) {
-      const matching = pills.filter((pill) => pill.textContent?.includes(entry.item.identifier));
-      if (matching.length !== 1 || !(matching[0] instanceof HTMLElement)) continue;
-      const pill = matching[0];
-      const tray = pill.closest('[data-testid="composer-attachment-tray"]');
-      if (!tray) continue;
-      let frame = pill;
-      while (frame.parentElement && frame.parentElement !== tray) frame = frame.parentElement;
-      const count = frame.querySelectorAll('[data-testid$="-attachment-pill"]').length
-        + Number(frame.matches('[data-testid$="-attachment-pill"]'));
-      if (frame.parentElement === tray && count === 1) hidden.add(frame);
-    }
-    for (const tray of root.querySelectorAll('[data-testid="composer-attachment-tray"]')) {
-      if (tray instanceof HTMLElement && tray.children.length > 0 && Array.from(tray.children).every((child) => child instanceof HTMLElement && hidden.has(child))) hidden.add(tray);
+    const pillSelector = '[data-testid="composer-plugin-resource-attachment-pill"]';
+    for (const tray of root.querySelectorAll<HTMLElement>('[data-testid="composer-attachment-tray"]')) {
+      // In 0.22, one line wraps all chips. The measuring pass omits their test IDs.
+      const line = tray.querySelector(':scope > [data-testid="attachment-line"]');
+      const group = line?.firstElementChild;
+      if (group) {
+        const chips = Array.from(group.children);
+        for (const chip of chips) {
+          if (!(chip instanceof HTMLElement) || (!chip.matches(pillSelector) && group.getAttribute("aria-hidden") !== "true")) continue;
+          const type = chip.querySelector('[role="button"]')?.lastElementChild?.textContent;
+          if (entries.some(({ item }) => type === item.identifier && (type === `quote-${item.id}` || chip.textContent?.includes(item.title)))) hidden.add(chip);
+        }
+        if (chips.length && chips.every((chip) => chip instanceof HTMLElement && hidden.has(chip))) hidden.add(tray);
+        continue;
+      }
+      const pills = Array.from(tray.querySelectorAll<HTMLElement>(pillSelector));
+      for (const entry of entries) {
+        const matching = pills.filter((pill) => pill.textContent?.includes(entry.item.identifier));
+        if (matching.length !== 1) continue;
+        let frame = matching[0];
+        while (frame.parentElement && frame.parentElement !== tray) frame = frame.parentElement;
+        const count = frame.querySelectorAll('[data-testid$="-attachment-pill"]').length
+          + Number(frame.matches('[data-testid$="-attachment-pill"]'));
+        if (frame.parentElement === tray && count === 1) hidden.add(frame);
+      }
+      if (tray.children.length && Array.from(tray.children).every((child) => child instanceof HTMLElement && hidden.has(child))) hidden.add(tray);
     }
   };
   function paneBounds(binding: DraftBinding) {
