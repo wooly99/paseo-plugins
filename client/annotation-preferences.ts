@@ -39,9 +39,9 @@ export function createAnnotationPreferences(client: Pick<PluginClientContext, "r
       for (let attempt = 0; attempt < 2; attempt++) {
         const before = generation; await refresh();
         if (before !== generation) continue;
-        return enabled(kind) ? { allowed: true } : { allowed: false, reason: state.status === "error" ? `注释设置读取失败：${state.error}。请在插件设置中重试。` : state.status === "loading" ? "正在读取注释设置，请稍后重试。" : `${annotationLabels[kind]}注释已关闭，可在插件设置中开启。` };
+        return enabled(kind) ? { allowed: true } : { allowed: false, reason: state.status === "error" ? `无法读取引用设置（${state.error}）。请在插件设置中重试。` : state.status === "loading" ? "正在读取引用设置，请稍后重试。" : `已关闭「${annotationLabels[kind]}」的引用，可在插件设置中开启。` };
       }
-      return { allowed: false, reason: "注释设置正在变化，请重试。" };
+      return { allowed: false, reason: "引用设置已更改，请重试。" };
     },
     subscribe(listener) { if (disposed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispose() { disposed = true; generation++; listeners.clear(); },

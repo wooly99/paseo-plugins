@@ -1,4 +1,4 @@
-# Codex Style Annotations
+# Quote Reply
 
 Reply to several passages in one Paseo message. Each quote stays with its own reply. Use the main composer for instructions that apply to all of them.
 

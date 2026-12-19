@@ -1,8 +1,10 @@
-# Codex Style Annotations
+# Quote Reply
 
 English | [简体中文](README.zh-CN.md)
 
-Pair each passage with its own reply, then send the whole draft through Paseo. Leave the main message box free for instructions that apply to every quote. The plugin keeps the ID `quote-notes`.
+**Possibly the best way to quote and reply in Paseo.**
+
+Quote several passages, write a reply to each one, and send them all in one message. Want to explore one point first? Open a side chat on desktop or mobile without disturbing your draft.
 
 ![The quote count above the composer opens a list with a chat passage and a file selection](assets/desktop.png)
 
@@ -31,7 +33,7 @@ Select chat text and click **Quote** on desktop, or copy it and tap **Paste as q
 
 ## Phone
 
-Connect to the same host. In Settings → Plugins, allow Codex Style Annotations to run on this device.
+Connect to the same host. In Settings → Plugins, allow **Quote Reply** to run on this device.
 
 1. Select and copy a passage from chat. Tap **Paste as quote** above the composer.
 2. Write a reply in the [bottom sheet](assets/mobile.png) and tap **Add to draft**. If clipboard access is unavailable, paste the passage manually.
@@ -43,7 +45,7 @@ The plugin reads the clipboard only when you tap **Paste as quote**. The app’s
 
 Desktop support starts at Paseo 0.11.4. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone workflow was tested on Paseo 0.22.0 in an Android emulator. iOS is untested.
 
-Disable the older `quote` plugin if installed. Back up settings before changing the installation source of an existing `quote-notes` plugin. For a new installation from this repository, run the following on the Paseo host.
+Quote Reply keeps the plugin ID `quote-notes`. Disable the older `quote` plugin if installed. Back up settings before switching installation sources. For a new installation from this repository, run the following on the Paseo host.
 
 ```sh
 paseo plugin add git:wooly99/paseo-plugins

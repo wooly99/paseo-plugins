@@ -25,10 +25,10 @@ const GAP = 8;
 
 const messages = {
   zh: { ...zh, receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
-    edit: "编辑回复", retry: "重试", loading: "正在读取设置…", disabledKind: "此类注释已关闭",
+    edit: "编辑回复", retry: "重试", loading: "正在读取设置…", disabledKind: "已关闭此来源的引用",
     sending: "正在发送…", saving: "正在保存…" },
   en: { ...en, receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
-    edit: "Edit reply", retry: "Retry", loading: "Loading settings…", disabledKind: "This annotation type is off",
+    edit: "Edit reply", retry: "Retry", loading: "Loading settings…", disabledKind: "This quote source is off",
     sending: "Sending…", saving: "Saving…" },
 };
 type Copy = typeof messages.en;

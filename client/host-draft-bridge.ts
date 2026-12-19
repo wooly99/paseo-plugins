@@ -180,14 +180,14 @@ export async function mutateQuotes(options: {
     };
     const present = current.attachments.some(matches);
     if (present === (change.kind === "add")) {
-      try { await host.flush(); } catch { return { kind: "uncertain", reason: "注释持久保存未确认，请重试同一操作。" }; }
-      return valid() ? { kind: "committed" } : { kind: "uncertain", reason: "会话已切换，请返回原对话确认注释。" };
+      try { await host.flush(); } catch { return { kind: "uncertain", reason: "无法确认引用是否已保存，请重试同一操作。" }; }
+      return valid() ? { kind: "committed" } : { kind: "uncertain", reason: "会话已切换，请返回原对话确认引用。" };
     }
     const attachments = change.kind === "add"
       ? [...current.attachments, change.attachment]
       : current.attachments.filter((value) => !matches(value));
     next = { ...current, attachments };
-    if (!valid()) return { kind: "not-written", reason: "会话已切换，注释未写入。" };
+    if (!valid()) return { kind: "not-written", reason: "会话已切换，引用未写入。" };
   } catch (cause) {
     return { kind: "not-written", reason: reason(cause) };
   }
@@ -354,7 +354,7 @@ export async function discoverDraftHost(signal: AbortSignal): Promise<DraftHost>
 export async function discoverInstallationOwner(input: { client: { readonly paseo: unknown }; signal: AbortSignal }): Promise<InstallationOwner> {
   const { client, signal } = input;
   const paseo = z.custom<object>((value) => value !== null && (typeof value === "object" || typeof value === "function")).parse(client.paseo);
-  if (signal.aborted) throw new Error("注释插件已关闭。");
+  if (signal.aborted) throw new Error("引用回复插件已关闭。");
   const requireModule = callable.parse(Reflect.get(globalThis, "__r"));
   for await (const source of hostScripts(signal)) {
     if (!source.includes("pluginRegistry")) continue;
@@ -368,13 +368,13 @@ export async function discoverInstallationOwner(input: { client: { readonly pase
         finished = true; unsubscribe(); signal.removeEventListener("abort", abort);
         if ("owner" in outcome) resolve(outcome.owner); else reject(outcome.error);
       };
-      const abort = () => finish({ error: new Error("注释插件已关闭。") });
+      const abort = () => finish({ error: new Error("引用回复插件已关闭。") });
       const read = () => {
         if (signal.aborted) { abort(); return; }
         try {
           const entries = z.array(z.object({ serverId: z.string().min(1), paseo: z.unknown() })).parse(registry.getSnapshot());
           const matches = entries.filter((entry) => entry.paseo === paseo);
-          if (matches.length > 1) throw new Error("无法唯一确认注释插件所属主机。");
+          if (matches.length > 1) throw new Error("无法唯一确定引用回复插件所属的主机。");
           if (matches.length === 1) finish({ owner: installationOwnerSchema.parse({ hostId: matches[0].serverId }) });
         } catch (error) { finish({ error }); }
       };
@@ -386,5 +386,5 @@ export async function discoverInstallationOwner(input: { client: { readonly pase
       } catch (error) { finish({ error }); }
     });
   }
-  throw new Error("未找到注释插件所属主机接口。");
+  throw new Error("未找到引用回复插件的主机接口。");
 }
