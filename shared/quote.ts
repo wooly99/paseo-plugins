@@ -11,11 +11,11 @@ function localId(): string {
   });
 }
 
-export function mobileQuote(text: string, language: "en" | "zh" = "zh"): PluginAttachmentItem {
+export function mobileQuote(text: string, reply = "", language: "en" | "zh" = "zh"): PluginAttachmentItem {
   const id = localId();
   const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
   return { id, identifier: mobileIdentifiers[language], title, resourceType: "quote", url: `paseo://quote/${id}`,
-    text: formatQuote({ text, code: null }) };
+    ...encodeAnnotation({ quote: formatQuote({ text, code: null }), comment: reply.trim() }) };
 }
 
 export interface QuoteSource {

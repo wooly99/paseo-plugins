@@ -26,7 +26,7 @@ On Paseo 0.19.0 or later, **Ask in side pane** opens a child agent's native chat
 
 ## Mobile preview
 
-In the Paseo 0.22.0 app, allow the plugin on this device. Select text in a chat, tap **Copy**, then tap **Paste as quote** above the composer. Repeat to add more quotes. Your draft text stays in place. Write a comment in the composer and send when ready. Only the shared **Chat selections** switch appears on phones.
+In the Paseo 0.22.0 app, allow the plugin on this device. Select text in a chat, tap **Copy**, then tap **Paste as quote** above the composer. Write a reply and tap **Add to draft**. Repeat to add more pairs. Tap the note count to edit replies or remove notes. Each quote travels with its own reply when you send the draft, along with any text in the composer. Only the shared **Chat selections** switch appears on phones.
 
 ## Settings and requirements
 

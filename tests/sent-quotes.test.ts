@@ -89,23 +89,23 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
   } finally { dispose(); await f.close(); }
 });
 
-test("手机引用只包含选中的文字，能与桌面注释合并展开", async () => {
+test("手机引用和各自的回复合并发送后，可以在桌面按组展开", async () => {
   const { converter } = await nativeHost();
-  const item = mobileQuote("第一行\n\n第二行");
-  assert.equal(item.subtitle, undefined);
-  const sent = converter(quoteAttachmentSchema.parse({
+  const items = [mobileQuote("第一行\n\n第二行", "保留第一行\n改写第二行"), mobileQuote("另一段", " 删除 ")];
+  assert.deepEqual(items.map(item => item.subtitle), ["保留第一行\n改写第二行", "删除"]);
+  const sent = items.map(item => converter(quoteAttachmentSchema.parse({
     kind: "plugin_resource", pluginId: "quote-notes", sourceId: QUOTE_SOURCE, sourceTitle: "引用", sourceIcon: "MessageSquareQuote", item,
-  }));
+  })));
   const f = fixture(true);
-  await f.render({ ...defaults, images: [], attachments: [quote(), sent] });
+  await f.render({ ...defaults, images: [], attachments: [quote(), ...sent] });
   const dispose = f.install();
   try {
     await tick();
     const { button, shadow } = controls(f);
-    assert.equal(button.textContent, "2 条注释");
+    assert.equal(button.textContent, "3 条注释");
     button.click();
     assert.deepEqual([...shadow.querySelectorAll("pre")].map((node) => node.textContent),
-      [quote().text, "> 第一行\n>\n> 第二行"]);
+      [quote().text, "> 第一行\n>\n> 第二行\n\n保留第一行\n改写第二行", "> 另一段\n\n删除"]);
   } finally { dispose(); await f.close(); }
 });
 

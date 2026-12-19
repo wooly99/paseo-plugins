@@ -1,11 +1,11 @@
 {
   "id": "quote-notes",
   "name": "Codex Style Annotations",
-  "description": "Paste copied chat text as a quote on mobile, or comment on selected text on desktop.",
+  "description": "Reply to individual quotes on mobile and annotate selected text on desktop.",
   "translations": {
     "zh-CN": {
       "name": "Codex 风格注释",
-      "description": "手机上复制聊天文字，点「粘贴为引用」。桌面端可以选中文字添加注释。"
+      "description": "手机上复制聊天文字，点「粘贴为引用」逐条回复。桌面端可以选中文字添加注释。"
     }
   },
   "media": [

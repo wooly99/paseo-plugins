@@ -76,10 +76,13 @@ The child agent uses the parent's provider, model, mode, and thinking level. It 
 Connect to a host running the local `feat/mobile` checkout. In **Settings > Plugins**, allow **Codex Style Annotations** on this device if prompted.
 
 1. Long-press a passage in chat, adjust the selection, and tap **Copy**.
-2. Tap **Paste as quote** above the composer. Each tap adds one quote to the current draft and keeps any text you have already typed.
-3. Repeat for other passages. Write your comment directly in the chat input and send when ready.
+2. Tap **Paste as quote** above the composer. Check the passage, write its reply and tap **Add to draft**. **Cancel** discards this change.
+3. Repeat to add more quotes. Tap the note count to review the pairs. Tap a note to edit the reply or its trash icon to remove the pair.
+4. Optionally add a message in the main composer. Send once to deliver each quote and its reply together in one attachment per pair.
 
-Paseo 0.22 has no plugin hook for the native selection menu. The plugin reads the clipboard only when you tap **Paste as quote**. If clipboard access is unavailable, use **+ > Attach Quote** to paste manually. That picker sends the entered text to the connected host for preview.
+Paseo 0.22 has no plugin hook for the native selection menu. The plugin reads the clipboard only when you tap **Paste as quote**. If access is unavailable, you can paste the passage directly into the sheet.
+
+The native attachment summary represents the same notes. Quotes added through **+ > Attach Quote** can also receive a reply from the notes list. That picker sends the entered text to the connected host for preview.
 
 The phone shows only the **Chat selections** switch, shared with desktop. File and Markdown settings stay on desktop.
 
@@ -108,7 +111,7 @@ The plugin runs as trusted code. It reads selections, source context, same-works
 
 Desktop adapters inspect private app interfaces and fetch Paseo's own JavaScript bundles from the same origin. A Paseo update can require an adapter update. The plugin adds no external backend and installs no software at runtime. Disabling it restores native attachment cards without deleting saved annotations.
 
-Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Android emulator checks with Paseo 0.22.0 covered copying selected text, adding multiple quotes, and sending them with existing draft text. iOS remains untested.
+Isolated Chromium checks with the Windows Paseo 0.22.0 renderer verified chat, file, and Markdown annotations in drafts, comment colors on dark and light backgrounds, reading and copying sent annotations, and opening and reusing the right pane. Android emulator checks with Paseo 0.22.0 covered copying selections, editing replies, deleting notes, and sending multiple pairs alongside a message. iOS remains untested.
 
 ## Develop
 

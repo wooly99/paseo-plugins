@@ -56,8 +56,8 @@ export function AnnotationSettings({ controller, language = englishLanguage }: {
   const web = Platform.OS === "web";
   const kinds: AnnotationKind[] = web ? annotationValuesSchema.keyof().options : ["chat"];
   const info = web ? copy.sectionInfo : locale === "zh"
-    ? "复制聊天文字，再点输入框上方的「粘贴为引用」。此开关与桌面共用。"
-    : "Copy chat text and tap Paste as quote above the composer. This switch is shared with desktop.";
+    ? "复制聊天文字，点「粘贴为引用」写下回复。此开关与桌面共用。"
+    : "Copy chat text and tap Paste as quote to write a reply. This switch is shared with desktop.";
   return <SettingsSection title={copy.sectionTitle} info={info}>
     <SettingsCard>
       {settings.status === "ready" ? kinds.map((key) =>
