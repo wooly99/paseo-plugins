@@ -1,7 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginWorkspaceLayout } from "@getpaseo/plugin/client";
-import { createOnce, showExplorer } from "../client/workspace";
+import { createDraftRequest, createOnce, nativeDraftUrl, showExplorer } from "../client/workspace";
+
+test("only the freshly created workspace on the selected host opens a draft, once", () => {
+  const draft = createDraftRequest();
+  assert.equal(draft.take("local", "a"), false);
+  draft.request("local", "a");
+  assert.equal(draft.take("remote", "a"), false);
+  assert.equal(draft.take("local", "b"), false);
+  assert.equal(draft.take("local", "a"), true);
+  assert.equal(draft.take("local", "a"), false);
+});
+
+test("a newer creation replaces a pending draft request", () => {
+  const draft = createDraftRequest();
+  draft.request("local", "a");
+  draft.request("remote", "b");
+  assert.equal(draft.take("local", "a"), false);
+  assert.equal(draft.take("remote", "b"), true);
+});
+
+test("the native link targets a blank draft and encodes route segments", () => {
+  assert.equal(nativeDraftUrl("srv_1", "wks_2"), "paseo://h/srv_1/workspace/wks_2?open=draft%3Anew");
+  assert.equal(nativeDraftUrl("a/b", "c?d"), "paseo://h/a%2Fb/workspace/c%3Fd?open=draft%3Anew");
+});
 
 test("idle until pressed, no agent or metadata, one creation per deliberate click", async () => {
   let count = 0;
@@ -41,7 +64,7 @@ test("creation errors propagate without navigating or retrying automatically", a
   assert.deepEqual(opened, ["new"]);
 });
 
-test("only the built-in Explorer tabs are opened and the main New Tab is left intact", () => {
+test("Explorer setup leaves the main New Tab available for the Agent launcher", () => {
   const tabs = [
     { id: "main", panelId: "paseo/new_tab" },
     { id: "tree", panelId: "paseo/files" },

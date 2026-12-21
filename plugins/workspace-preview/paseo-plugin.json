@@ -1,6 +1,6 @@
 {
   "id": "workspace-preview",
   "name": "创建空工作区",
-  "description": "在项目目录中创建一个普通工作区，直接进入新建标签页，无需发送消息。",
+  "description": "创建工作区并打开「新建 Agent」空白草稿，无需发送消息就能查看更改和文件。",
   "requirements": { "paseo": ">=0.22.1" }
 }

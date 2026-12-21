@@ -9,16 +9,22 @@ import {
 } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
-import { createOnce, screenId, showExplorer } from "./client/workspace";
-import { hasWorktreePicker } from "./client/web";
+import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "react-native";
+import {
+  createDraftRequest,
+  createOnce,
+  nativeDraftUrl,
+  screenId,
+  showExplorer,
+} from "./client/workspace";
+import { hasWorktreePicker, openAgentDraft } from "./client/web";
 import { placeFirst } from "./client/field-order";
 
 function CreateButton({
-  client,
+  onCreated,
   theme,
   layout,
-}: PluginNewWorkspaceItemProps & { client: PluginClientContext }) {
+}: PluginNewWorkspaceItemProps & { onCreated: (hostId: string, id: string) => void }) {
   const { host, project, isolation } = useNewWorkspace();
   const paseo = usePaseo();
   const toast = useToast();
@@ -44,9 +50,9 @@ function CreateButton({
       selected &&
       createOnce(paseo.projects.ref(selected), (workspaceId) => {
         // The user may have left the form or switched hosts during creation.
-        if (anchor.current) client.openScreen({ screenId, params: { workspaceId } });
+        if (anchor.current) onCreated(host.id, workspaceId);
       }),
-    [client, paseo, selected],
+    [onCreated, host.id, paseo, selected],
   );
 
   if (!visible) return null;
@@ -105,10 +111,20 @@ function CreateButton({
   );
 }
 
+type OnOpened = (view: View | null, hostId: string, workspaceId: string) => void;
+
 // New workspace items have no navigation handle. This screen only reveals the
 // already-created workspace. Reloading it can never create a second workspace.
-function OpenWorkspace({ params, navigation, theme, layout }: PluginScreenProps) {
+function OpenWorkspace({
+  params,
+  navigation,
+  theme,
+  layout,
+  host,
+  onOpened,
+}: PluginScreenProps & { onOpened: OnOpened }) {
   const id = params.workspaceId;
+  const anchor = useRef<View>(null);
   const workspace = useWorkspaceLayout(id);
   const ready = useWorkspaceLayout(id, (state) => state.panes.length > 0);
   const opened = useRef(false);
@@ -127,19 +143,23 @@ function OpenWorkspace({ params, navigation, theme, layout }: PluginScreenProps)
             console.warn("Cannot open Explorer", String(error));
           }
         }
+        const view = anchor.current;
         try {
           navigation.openWorkspace({ workspaceId: id });
         } catch {
           setFailed(true);
+          return;
         }
+        onOpened(view, host.id, id);
       },
       ready ? 40 : 3500,
     );
     return () => clearTimeout(timer);
-  }, [id, navigation, workspace, ready, layout.compact]);
+  }, [id, host.id, navigation, workspace, ready, layout.compact, onOpened]);
 
   return (
     <View
+      ref={anchor}
       style={{
         flex: 1,
         alignItems: "center",
@@ -159,12 +179,34 @@ function OpenWorkspace({ params, navigation, theme, layout }: PluginScreenProps)
 }
 
 export default function contribute(client: PluginClientContext) {
-  const screen = client.addScreen({ id: screenId, title: "打开工作区", Component: OpenWorkspace });
+  const draft = createDraftRequest();
+  let cancel: (() => void) | undefined;
+  function onCreated(hostId: string, workspaceId: string) {
+    cancel?.();
+    draft.request(hostId, workspaceId);
+    client.openScreen({ screenId, params: { workspaceId } });
+  }
+  const onOpened: OnOpened = (view, hostId, id) => {
+    if (!draft.take(hostId, id)) return;
+    if (Platform.OS === "web") {
+      cancel = openAgentDraft(view, hostId, id);
+    } else {
+      void Linking.openURL(nativeDraftUrl(hostId, id)).catch(() =>
+        console.warn("Cannot open the Agent draft on this device"),
+      );
+    }
+  };
+  const screen = client.addScreen({
+    id: screenId,
+    title: "打开工作区",
+    Component: (props) => <OpenWorkspace {...props} onOpened={onOpened} />,
+  });
   const button = client.addNewWorkspaceItem({
     id: "create-empty-workspace",
-    Component: (props) => <CreateButton {...props} client={client} />,
+    Component: (props) => <CreateButton {...props} onCreated={onCreated} />,
   });
   return () => {
+    cancel?.();
     button();
     screen();
   };

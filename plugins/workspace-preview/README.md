@@ -2,15 +2,15 @@
 
 English · [简体中文](OVERVIEW.md)
 
-Open a project in Paseo without sending a message. This plugin adds one button to the New workspace form. It uses the native New Tab, Files and Changes views.
+Open a project in Paseo without sending a message. This plugin adds one button to the New workspace form. It uses Paseo's own New Agent, Files and Changes views.
 
 ## Use
 
 1. Choose the host and project, then select the project directory.
 2. Press **创建空工作区**. The button appears before the project picker on desktop and above it on a phone.
-3. Browse the native Explorer. On a small screen, open it from Paseo's own controls. Open Agent, Terminal or Diff when needed.
+3. The workspace opens with a blank **New Agent** draft. Browse Files and Changes without sending anything. On a small screen, open the Explorer from Paseo's own controls.
 
-Selecting a project alone creates nothing. Each deliberate press creates a regular workspace, which stays available until you archive it yourself. The plugin never sends a prompt or starts an agent.
+Selecting a project alone creates nothing. Each press creates a regular workspace that stays available until you archive it yourself. The plugin opens the draft only at creation. Returning to a workspace leaves its tabs alone. The plugin never sends a prompt or starts an agent.
 
 ## Install
 
@@ -24,4 +24,4 @@ paseo plugin install git:wooly99/paseo-plugins:plugins/workspace-preview
 
 The plugin works in the project directory. It does not create a Git worktree. On desktop and web, it checks the current form for an existing worktree before creating a workspace. The mobile app labels the project directory as the target. A native client without sibling layout support keeps the button at the default position.
 
-All code runs in the Paseo client. It uses the selected host's project and workspace APIs. The plugin does not read file contents or chat drafts.
+All code runs in the Paseo client. The plugin does not read file contents or chat drafts. Desktop and web activate the Agent button in the new workspace. The mobile app uses Paseo's draft link. If either entry point is unavailable, you can still select Agent on the New Tab page.

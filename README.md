@@ -7,7 +7,7 @@ Two independent plugins for [Paseo](https://paseo.sh). Install either one or use
 | Plugin | What it does | Paseo |
 | --- | --- | --- |
 | [Quote Reply](plugins/quote-notes/README.md) | Quote several passages, reply to each in one draft, or discuss a selection in a side chat. | 0.11.4+ |
-| [Create Empty Workspace](plugins/workspace-preview/README.md) | Open a native New Tab and browse Files and Changes without starting a chat. | 0.22.1+ |
+| [Create Empty Workspace](plugins/workspace-preview/README.md) | Open a blank New Agent draft and browse Files and Changes without sending a message. | 0.22.1+ |
 
 ## Install from GitHub
 

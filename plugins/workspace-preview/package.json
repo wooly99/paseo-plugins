@@ -1,8 +1,8 @@
 {
   "name": "@wooly99/paseo-workspace-preview",
   "private": true,
-  "version": "0.3.0",
-  "description": "Create a regular Paseo workspace with a native New Tab and no chat.",
+  "version": "0.4.0",
+  "description": "Open an empty Paseo workspace with a blank New Agent draft without sending a message.",
   "homepage": "https://github.com/wooly99/paseo-plugins/tree/main/plugins/workspace-preview",
   "license": "MIT",
   "author": "wooly99",
