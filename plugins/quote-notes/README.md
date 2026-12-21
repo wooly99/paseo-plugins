@@ -4,18 +4,24 @@ English | [简体中文](README.zh-CN.md)
 
 Quote several passages, write a reply to each, then send them all in one message. Open a side chat to discuss one passage while keeping your main draft intact.
 
-![The quote count above the composer opens a list with a chat passage and a file selection](assets/desktop.png)
+Desktop and mobile append new quotes to the message body. Anyone opening the sent message on another device can read the original and reply even with the plugin disabled. Quoting line 40 of a file produces a draft like this.
+
+```text
+Source: README.md:40
+> reload
+
+Please explain how to reload the plugin.
+```
 
 ## Desktop
 
 1. Select text in a conversation and click **Quote**. In a text editor or Markdown preview, the button names the receiving chat. It prefers the last focused chat in this workspace. Use the arrow to switch chats.
 2. Check the passage, write your reply, then press Enter or click **Add to draft**. Shift+Enter inserts a newline. Ctrl+Enter and ⌘+Enter still save the reply. Cancel, Escape or clicking outside discards the current edit.
-3. From the first quote onward, a single count appears above the composer. Click it to review, edit or remove individual entries. Quote borders and action buttons follow Paseo’s accent color.
-4. Send the draft with Paseo’s regular controls. Each original and reply travels in one attachment.
+3. Add more passages if needed. Edit or remove text directly in the composer, then send with Paseo’s regular controls. Existing text and other attachments stay in the draft.
 
-You can quote several sections of the same file. Click the filename to open it. For text editor selections, the plugin asks Paseo to scroll to the original line range. Edits can shift the lines. Markdown preview selections open the file without a line number. The draft keeps the selected text and leaves the source view free of persistent markers.
+Text editor quotes include the file path and original line numbers, such as `README.md:40` or `src/main.ts:12-18`. Edits can shift the lines. Markdown preview selections include the path and preview source only.
 
-Expand a sent quote to read or copy the complete text. When Paseo retains the source metadata, the filename also opens from here. Other attachments keep their native controls.
+Older desktop apps without the composer API still use attachments. Previous quotes stay unchanged. Desktop can expand old quotes where the attachment is still available. Other devices may lack those attachments.
 
 ## Side chat
 
@@ -35,13 +41,13 @@ Connect to the same host. In Settings → Plugins, allow **Quote Reply** to run 
 
 1. Select and copy a passage from chat. Tap **Paste as quote** above the composer.
 2. Write a reply in the [bottom sheet](assets/mobile.png) and tap **Add to draft**. If clipboard access is unavailable, paste the passage manually.
-3. Tap the quote count to review, edit or remove a pair. Add any overall instructions and send once. Paseo’s attachment summary refers to the same quotes.
+3. Edit or remove text directly in the composer. Add any overall instructions and send once.
 
 The plugin reads the clipboard only when you tap **Paste as quote**. The app’s text renderer controls selection boundaries and **Copy as Markdown**. File selection is available on desktop.
 
 ## Setup
 
-Desktop support starts at Paseo 0.11.4. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone workflow was tested on Paseo 0.22.0 in an Android emulator. iOS is untested.
+Desktop support starts at Paseo 0.11.4. Cross-device text quotes need [`client.composers`](https://paseo.sh/docs/reference/plugins#reach-a-composer-by-reference). We recommend Paseo 0.22.2 or later on both devices. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout).
 
 Choose either Git or a local checkout on your Paseo host. Installation and tests require no messages to a model.
 
@@ -71,9 +77,9 @@ Tests load modules from a local Paseo installation. Set `PASEO_BUNDLE` to the ap
 
 ## Data and permissions
 
-The plugin runs as trusted code and reads selections, receiving chats, drafts, sent attachments and plugin preferences. Desktop integration inspects Paseo’s own same-origin scripts to locate the UI and draft interfaces. App upgrades can require adapter updates. Disabling the plugin leaves saved quotes as native attachments.
+The plugin runs as trusted code and reads selections, receiving chats, drafts, older quote attachments and plugin preferences. Desktop integration inspects Paseo’s own same-origin scripts to locate the UI and draft interfaces. App upgrades can require adapter updates.
 
-Adding a quote to a draft makes no model request. Paseo sends messages and side chat questions to the configured model provider. The phone attachment picker under **+** sends its search input to the current host for preview. No separate backend, account or token is required.
+Adding a quote to a draft makes no model request. Paseo sends messages and side chat questions to the configured model provider. No separate account or token is required.
 
 ## Credits and license
 

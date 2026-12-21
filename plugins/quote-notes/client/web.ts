@@ -4,16 +4,16 @@ import type { AnnotationPreferences } from "./annotation-preferences";
 import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
 import { decodeExternal, encodeExternal, type ExternalOrigin } from "./external-origin";
 import {
-  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner,
+  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner, isStoreBinding,
   makeQuote, mutateQuotes, readQuotes, reason, writeQuoteComment,
   type ComposerBinding, type DraftBinding, type DraftHost, type InstallationOwner, type QuoteAttachment, type QuoteRef, type WriteOutcome,
 } from "./host-draft-bridge";
 import { discoverSourceHost, type ExternalOffer, type ExternalSelection, type SourceHost } from "./host-source-bridge";
-import { createReply, originalText, zh, en } from "./reply";
+import { appendQuote, createReply, originalText, zh, en } from "./reply";
 import type { DraftPills } from "./draft-pills";
 import { installSentQuotes } from "./sent-quotes";
 import type { SettingsLanguage } from "./settings-language";
-import { decodeAnnotation, encodeAnnotation, formatQuote } from "../shared/quote";
+import { decodeAnnotation, encodeAnnotation, formatQuote, quoteLines } from "../shared/quote";
 import type { AnnotationKind } from "../shared/preferences";
 
 const PANE = '[data-testid^="workspace-pane-"]';
@@ -24,10 +24,10 @@ const TAB_PREFIX = "workspace-tab-agent_";
 const GAP = 8;
 
 const messages = {
-  zh: { ...zh, receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
+  zh: { ...zh, receiver: "切换接收对话", to: "引用到", source: "引用来源：", noChat: "当前工作区没有接收对话",
     edit: "编辑回复", retry: "重试", loading: "正在读取设置…", disabledKind: "已关闭此来源的引用",
     sending: "正在发送…", saving: "正在保存…" },
-  en: { ...en, receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
+  en: { ...en, receiver: "Change receiving chat", to: "Quote to", source: "Source: ", noChat: "No chat in this workspace",
     edit: "Edit reply", retry: "Retry", loading: "Loading settings…", disabledKind: "This quote source is off",
     sending: "Sending…", saving: "Saving…" },
 };
@@ -196,13 +196,23 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
   const entriesFor = (binding: DraftBinding) => host ? readQuotes(host.read(host.key(binding.hostId, binding.agentId))) : [];
 
   async function add(selected: Selection, attachment: QuoteAttachment, comment: string): Promise<WriteOutcome> {
-    const failure = await ready;
-    if (!host) return { kind: "not-written", reason: failure || "草稿接口不可用" };
     const policy = await preferences?.check(selected.kind);
     if (policy && !policy.allowed) return { kind: "not-written", reason: policy.reason };
     const { binding, file, quote } = selected;
     const valid = () => current() && binding.hostId === owner.hostId && (!file || (file.recipients.some(r => r === binding) &&
       file.snapshot.origin.workspace.serverId === owner.hostId && file.validForAdd())) && (!preferences || preferences.enabled(selected.kind));
+    if (client?.composers) {
+      if (!valid() || bindingStatus(binding) !== "ready") return { kind: "not-written", reason: copy().changed };
+      const [composer] = client.composers({ agentId: binding.agentId });
+      if (!composer) return { kind: "not-written", reason: copy().changed };
+      const passage = file ? `${copy().source}${file.snapshot.title}\n${quoteLines(file.snapshot.text)}` : quote;
+      // The visible input can be one paint ahead of the published draft.
+      appendQuote(composer, passage, comment, isStoreBinding(binding) ? composer.prompt : binding.input.value);
+      return { kind: "committed" };
+    }
+    // Older desktop releases can only manage quote attachments.
+    const failure = await ready;
+    if (!host) return { kind: "not-written", reason: failure || "草稿接口不可用" };
     const item = { ...attachment.item, ...encodeAnnotation({ quote, comment }) };
     return mutateQuotes({ host, binding, change: { kind: "add", attachment: { ...attachment, item } }, isCurrent: valid });
   }

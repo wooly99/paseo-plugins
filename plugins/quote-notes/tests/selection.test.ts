@@ -4,7 +4,8 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { createSideChats } from "../client/actions";
 import type { DraftMenu } from "../client/draft-pills";
 import { decodeExternal } from "../client/external-origin";
-import { decodeAnnotation } from "../shared/quote";
+import { decodeAnnotation, formatQuote } from "../shared/quote";
+import { appendQuote } from "../client/reply";
 import { installQuoteComposer } from "../client/web";
 import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
 import type { ExternalSelection } from "../client/host-source-bridge";
@@ -88,7 +89,48 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
   } finally { await f.dispose(); }
 });
 
-test("所有引用都收进数量按钮，按 ID 编辑和删除，保留正文和其他附件", async () => {
+test("桌面和手机把原文与回复写进同一份消息正文，保留已有输入和普通附件", async () => {
+  const client = {
+    composers({ agentId }: { agentId: string }) {
+      assert.equal(agentId, "agent-one");
+      return [{
+        prompt: f.draft().text,
+        setPrompt(text: string) {
+          f.host.save(f.key, { ...f.draft(), text });
+          f.input.value = text;
+        },
+      }];
+    },
+  };
+  const f = await fixture({ client });
+  try {
+    f.input.value = "尚未发布的新正文";
+    await f.reply("第一行\n第二行", "请修改");
+    const desktop = "尚未发布的新正文\n\n> 第一行\n> 第二行\n\n请修改";
+    assert.equal(f.draft().text, desktop);
+    const [mobile] = client.composers({ agentId: "agent-one" });
+    appendQuote(mobile, formatQuote({ text: "另一段", code: null }), "保留");
+    assert.deepEqual(f.draft(), { text: desktop + "\n\n> 另一段\n\n保留", attachments: [f.other] });
+    assert.equal(f.tray(), undefined);
+  } finally { await f.dispose(); }
+});
+
+test("文件引用在目标会话的正文中保留文件名、行号和缩进", async () => {
+  let prompt = "";
+  const f = await fixture({ client: { composers: () => [{ prompt, setPrompt(text: string) { prompt = text; } }] } });
+  const recipient: StoreBinding = { ...f.binding, kind: "store", draftKey: f.key, label: "主会话", validate: () => true };
+  try {
+    f.offer({ kind: "offer", offer: { root: f.anchor, anchor: f.rect, recipients: [recipient], preferred: recipient,
+      snapshot: { text: "  reload", title: "README.md:40", origin: {
+        workspace: { workspaceId: "ws", serverId: fixtureOwner.hostId }, file: { requestedPath: "README.md" },
+        kind: "file", lineStart: 40, lineEnd: 40 } }, validForAdd: () => true } });
+    f.clickQuote(); f.type("测试能不能加上行数"); f.press("Enter"); await settle();
+    assert.equal(prompt, "引用来源：README.md:40\n>   reload\n\n测试能不能加上行数");
+    assert.equal(f.notes().length, 0);
+  } finally { await f.dispose(); }
+});
+
+test("旧版引用按 ID 编辑和删除，保留正文和其他附件", async () => {
   const f = await fixture();
   try {
     await f.reply("相同原文", "第一条");
