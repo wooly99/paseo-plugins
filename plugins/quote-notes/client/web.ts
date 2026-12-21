@@ -4,16 +4,16 @@ import type { AnnotationPreferences } from "./annotation-preferences";
 import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
 import { decodeExternal, encodeExternal, type ExternalOrigin } from "./external-origin";
 import {
-  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner, isStoreBinding,
+  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner,
   makeQuote, mutateQuotes, readQuotes, reason, writeQuoteComment,
   type ComposerBinding, type DraftBinding, type DraftHost, type InstallationOwner, type QuoteAttachment, type QuoteRef, type WriteOutcome,
 } from "./host-draft-bridge";
 import { discoverSourceHost, type ExternalOffer, type ExternalSelection, type SourceHost } from "./host-source-bridge";
-import { appendQuote, createReply, originalText, zh, en } from "./reply";
+import { createReply, mergeQuotes, originalText, zh, en } from "./reply";
 import type { DraftPills } from "./draft-pills";
 import { installSentQuotes } from "./sent-quotes";
 import type { SettingsLanguage } from "./settings-language";
-import { decodeAnnotation, encodeAnnotation, formatQuote, quoteLines } from "../shared/quote";
+import { decodeAnnotation, encodeAnnotation, formatQuote } from "../shared/quote";
 import type { AnnotationKind } from "../shared/preferences";
 
 const PANE = '[data-testid^="workspace-pane-"]';
@@ -24,10 +24,10 @@ const TAB_PREFIX = "workspace-tab-agent_";
 const GAP = 8;
 
 const messages = {
-  zh: { ...zh, receiver: "切换接收对话", to: "引用到", source: "引用来源：", noChat: "当前工作区没有接收对话",
+  zh: { ...zh, receiver: "切换接收对话", to: "引用到", noChat: "当前工作区没有接收对话",
     edit: "编辑回复", retry: "重试", loading: "正在读取设置…", disabledKind: "已关闭此来源的引用",
     sending: "正在发送…", saving: "正在保存…" },
-  en: { ...en, receiver: "Change receiving chat", to: "Quote to", source: "Source: ", noChat: "No chat in this workspace",
+  en: { ...en, receiver: "Change receiving chat", to: "Quote to", noChat: "No chat in this workspace",
     edit: "Edit reply", retry: "Retry", loading: "Loading settings…", disabledKind: "This quote source is off",
     sending: "Sending…", saving: "Saving…" },
 };
@@ -95,6 +95,19 @@ function visible<T extends HTMLElement>(root: Element, selector: string) {
   const matches = Array.from(root.querySelectorAll<T>(selector)).filter(el => el.getClientRects().length);
   return matches.length === 1 ? matches[0] : null;
 }
+
+// Read the shortcut shown by Paseo's send button. Its label varies by
+// language and by the selected action (send, queue, steer or interrupt).
+function sendKeys(button: HTMLElement) {
+  const key = Object.keys(button).find(k => k.startsWith("__reactFiber$"));
+  if (!key) return;
+  for (let node = Reflect.get(button, key); node; node = node.return) {
+    const props = node.memoizedProps;
+    if (props?.onDefaultSendAction && Array.isArray(props.sendKeys?.[0])) return props.sendKeys[0] as string[];
+    if (props?.onSubmit) break;
+  }
+}
+
 function bindingFor(pane: HTMLElement, client?: PluginClientContext) {
   const input = visible(pane, INPUT);
   if (!input) return null;
@@ -196,23 +209,13 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
   const entriesFor = (binding: DraftBinding) => host ? readQuotes(host.read(host.key(binding.hostId, binding.agentId))) : [];
 
   async function add(selected: Selection, attachment: QuoteAttachment, comment: string): Promise<WriteOutcome> {
+    const failure = await ready;
+    if (!host) return { kind: "not-written", reason: failure || "草稿接口不可用" };
     const policy = await preferences?.check(selected.kind);
     if (policy && !policy.allowed) return { kind: "not-written", reason: policy.reason };
     const { binding, file, quote } = selected;
     const valid = () => current() && binding.hostId === owner.hostId && (!file || (file.recipients.some(r => r === binding) &&
       file.snapshot.origin.workspace.serverId === owner.hostId && file.validForAdd())) && (!preferences || preferences.enabled(selected.kind));
-    if (client?.composers) {
-      if (!valid() || bindingStatus(binding) !== "ready") return { kind: "not-written", reason: copy().changed };
-      const [composer] = client.composers({ agentId: binding.agentId });
-      if (!composer) return { kind: "not-written", reason: copy().changed };
-      const passage = file ? `${copy().source}${file.snapshot.title}\n${quoteLines(file.snapshot.text)}` : quote;
-      // The visible input can be one paint ahead of the published draft.
-      appendQuote(composer, passage, comment, isStoreBinding(binding) ? composer.prompt : binding.input.value);
-      return { kind: "committed" };
-    }
-    // Older desktop releases can only manage quote attachments.
-    const failure = await ready;
-    if (!host) return { kind: "not-written", reason: failure || "草稿接口不可用" };
     const item = { ...attachment.item, ...encodeAnnotation({ quote, comment }) };
     return mutateQuotes({ host, binding, change: { kind: "add", attachment: { ...attachment, item } }, isCurrent: valid });
   }
@@ -375,6 +378,40 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
   }
 
   const drafts = new Map<string, { input: HTMLTextAreaElement; key: string }>();
+  function submit(event: MouseEvent | KeyboardEvent) {
+    if (!drafts.size || !client?.composers || !current() || event.defaultPrevented || !(event.target instanceof Element)) return;
+    const key = event instanceof window.KeyboardEvent ? event : undefined;
+    if (key && (key.key !== "Enter" || key.shiftKey || key.isComposing || key.keyCode === 229 || !event.target.matches(INPUT))) return;
+    const root = event.target.closest('[data-testid="message-input-root"]');
+    const pane = root?.closest<HTMLElement>(PANE);
+    if (!root || !pane) return;
+    const binding = bindingFor(pane, client);
+    if (!binding || !root.contains(binding.input) || bindingStatus(binding) !== "ready") return;
+    const { input, agentId } = binding;
+    if (drafts.get(agentId)?.input !== input) return;
+    const button = key ? Array.from(root.querySelectorAll<HTMLElement>('[role="button"]')).find(sendKeys)
+      : event.target.closest<HTMLElement>('[role="button"]');
+    if (!button || button.matches(':disabled,[aria-disabled="true"]')) return;
+    const keys = sendKeys(button);
+    if (!keys?.includes("Enter")) return;
+    if (key && ((keys.includes("mod") && !key.ctrlKey && !key.metaKey) ||
+      document.querySelector('[data-testid="composer-autocomplete-popover"]'))) return;
+    const [composer] = client.composers({ agentId });
+    const text = composer && mergeQuotes(composer, input.value, locale());
+    if (!text) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // Wait for Paseo to render the new attachment list before replaying
+    // the same send gesture. Preserve the original queue/steer behavior.
+    queueMicrotask(() => {
+      if (!current() || bindingStatus(binding) !== "ready" || input.value !== text || entriesFor(binding).length) return;
+      if (key) input.dispatchEvent(new window.KeyboardEvent("keydown", key));
+      else if (root.contains(button) && sendKeys(button)) button.click();
+    });
+  }
+  document.addEventListener("keydown", submit, true);
+  document.addEventListener("click", submit, true);
+
   function showDraft(binding: ComposerBinding, entries: QuoteAttachment[]) {
     const { agentId, input } = binding;
     const key = JSON.stringify([locale(), entries.map(entry => entry.item)]);
@@ -590,6 +627,8 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
     dispose() {
       lifetime.abort(); observer.disconnect(); stopDrafts(); stopFiles(); sourceHost?.dispose(); unsubscribe?.(); stopLanguage?.();
       window.clearTimeout(pending);
+      document.removeEventListener("keydown", submit, true);
+      document.removeEventListener("click", submit, true);
       document.removeEventListener("pointerup", select, true);
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keyup", select, true);

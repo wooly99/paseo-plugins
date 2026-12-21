@@ -6,10 +6,11 @@
     "zh-CN": {
       "name": "引用回复",
       "description": "在电脑和手机上逐段引用、分别回复、一次发送，也可以选中一段话单独侧聊。",
-      "media": ["assets/side-chat.zh-CN.png", "assets/mobile.zh-CN.png"]
+      "media": ["assets/desktop.zh-CN.png", "assets/side-chat.zh-CN.png", "assets/mobile.zh-CN.png"]
     }
   },
   "media": [
+    "assets/desktop.png",
     "assets/side-chat.png",
     "assets/mobile.png"
   ],

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { JSDOM } from "jsdom";
 import { installSentQuotes } from "../client/sent-quotes";
 import { installationOwnerSchema, quoteAttachmentSchema } from "../client/host-draft-bridge";
-import { QUOTE_SOURCE } from "../shared/quote";
+import { mobileQuote, QUOTE_SOURCE } from "../shared/quote";
 import { nativeHost } from "./native-host";
 import type { SentNative } from "../client/sent-native";
 
@@ -98,15 +98,10 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
   } finally { dispose(); await f.close(); }
 });
 
-test("旧版手机发出的引用附件仍可在桌面按组展开", async () => {
+test("手机原生发送的旧引用附件仍可在桌面按组展开", async () => {
   const { converter } = await nativeHost();
-  const items = [
-    { title: "第一行 第二行", text: "> 第一行\n>\n> 第二行\n\n保留第一行\n改写第二行", subtitle: "保留第一行\n改写第二行" },
-    { title: "另一段", text: "> 另一段\n\n删除", subtitle: "删除" },
-  ].map(item => {
-    const id = crypto.randomUUID();
-    return { ...item, id, identifier: "注释", resourceType: "quote", url: `paseo://quote/${id}` };
-  });
+  const items = [mobileQuote("第一行\n\n第二行", "保留第一行\n改写第二行"), mobileQuote("另一段", " 删除 ")];
+  assert.deepEqual(items.map(item => item.subtitle), ["保留第一行\n改写第二行", "删除"]);
   const sent = items.map(item => converter(quoteAttachmentSchema.parse({
     kind: "plugin_resource", pluginId: "quote-notes", sourceId: QUOTE_SOURCE, sourceTitle: "引用", sourceIcon: "MessageSquareQuote", item,
   })));

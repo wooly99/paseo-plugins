@@ -16,6 +16,7 @@ export type DraftMenu = {
   items: readonly PluginAttachmentItem[];
   edit(entry: Edit): void;
   remove(item: PluginAttachmentItem): Promise<void> | void;
+  merge?(): void;
   openFile?(origin: ExternalOrigin): void;
 };
 
@@ -66,6 +67,9 @@ export function QuoteList({ menu, theme, close, locale }: {
         </Pressable>
       </View>;
     })}
+    {menu.merge && <Pressable accessibilityRole="button" style={{ padding: 12 }} onPress={menu.merge}>
+      <Text style={{ ...text, color: colors.accent }}>{copy.mergeQuotes}</Text>
+    </Pressable>}
   </ScrollView>;
 }
 

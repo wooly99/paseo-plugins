@@ -4,8 +4,8 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { createSideChats } from "../client/actions";
 import type { DraftMenu } from "../client/draft-pills";
 import { decodeExternal } from "../client/external-origin";
-import { decodeAnnotation, formatQuote } from "../shared/quote";
-import { appendQuote } from "../client/reply";
+import { decodeAnnotation, mobileQuote, QUOTE_SOURCE } from "../shared/quote";
+import { quotedPrompt, sendQuotes } from "../client/reply";
 import { installQuoteComposer } from "../client/web";
 import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
 import type { ExternalSelection } from "../client/host-source-bridge";
@@ -89,35 +89,70 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
   } finally { await f.dispose(); }
 });
 
-test("桌面和手机把原文与回复写进同一份消息正文，保留已有输入和普通附件", async () => {
+test("保留引用按钮和输入框，按发送快捷键时才合并，普通附件照常发送", async () => {
   const client = {
-    composers({ agentId }: { agentId: string }) {
-      assert.equal(agentId, "agent-one");
-      return [{
-        prompt: f.draft().text,
-        setPrompt(text: string) {
-          f.host.save(f.key, { ...f.draft(), text });
-          f.input.value = text;
-        },
-      }];
-    },
+    composers: () => [{
+      prompt: f.draft().text, attachments: f.notes(),
+      setPrompt(text: string) {
+        f.input.value = text;
+        f.host.save(f.key, { ...f.draft(), text });
+      },
+      removeAttachment({ itemId }: { itemId: string }) {
+        f.host.save(f.key, { ...f.draft(), attachments: [f.other, ...f.notes().filter(n => n.item.id !== itemId)] });
+      },
+    }],
   };
   const f = await fixture({ client });
   try {
-    f.input.value = "尚未发布的新正文";
+    const button = f.doc.createElement("button");
+    button.setAttribute("role", "button");
+    Object.assign(button, { __reactFiber$test: { memoizedProps: { onDefaultSendAction() {}, sendKeys: [["mod", "Enter"]] } } });
+    f.binding.wrapper.append(button);
     await f.reply("第一行\n第二行", "请修改");
-    const desktop = "尚未发布的新正文\n\n> 第一行\n> 第二行\n\n请修改";
-    assert.equal(f.draft().text, desktop);
-    const [mobile] = client.composers({ agentId: "agent-one" });
-    appendQuote(mobile, formatQuote({ text: "另一段", code: null }), "保留");
-    assert.deepEqual(f.draft(), { text: desktop + "\n\n> 另一段\n\n保留", attachments: [f.other] });
-    assert.equal(f.tray(), undefined);
+    f.input.value = "最新正文";
+    const enter = (ctrlKey: boolean) => f.input.dispatchEvent(new f.win.KeyboardEvent("keydown", {
+      key: "Enter", ctrlKey, bubbles: true, cancelable: true,
+    }));
+    assert.equal(enter(false), true);
+    assert.equal(f.input.value, "最新正文");
+    assert.equal(f.tray().items.length, 1);
+    const sent: unknown[] = [];
+    f.input.addEventListener("keydown", () => sent.push(f.draft()));
+    enter(true);
+    await settle();
+    assert.deepEqual(sent, [{ text: "最新正文\n\n> 第一行\n> 第二行\n\n请修改", attachments: [f.other] }]);
   } finally { await f.dispose(); }
 });
 
-test("文件引用在目标会话的正文中保留文件名、行号和缩进", async () => {
-  let prompt = "";
-  const f = await fixture({ client: { composers: () => [{ prompt, setPrompt(text: string) { prompt = text; } }] } });
+test("手机带引用发送失败时保留草稿，成功时保留等待期间的新内容", async () => {
+  let prompt = "正文", fail = true;
+  const item = mobileQuote("第一段", "回复");
+  const added = mobileQuote("下一段", "第二条");
+  let items = [item];
+  const client = {
+    composers: () => [{
+      prompt, attachments: items.map(item => ({ sourceId: QUOTE_SOURCE, item })),
+      setPrompt(text: string) { prompt = text; },
+      removeAttachment({ itemId }: { itemId: string }) { items = items.filter(i => i.id !== itemId); },
+    }],
+    paseo: { agents: { ref: () => ({ async send(text: string, options: unknown) {
+      assert.equal(text, "正文\n\n> 第一段\n\n回复");
+      assert.deepEqual(options, { activeTurnBehavior: "queue" });
+      if (fail) throw new Error("offline");
+      prompt = "新正文"; items.push(added);
+    } }) } },
+  } as unknown as PluginClientContext;
+  await assert.rejects(sendQuotes(client, "agent-one"), /offline/);
+  assert.equal(prompt, "正文");
+  assert.deepEqual(items, [item]);
+  fail = false;
+  await sendQuotes(client, "agent-one");
+  assert.equal(prompt, "新正文");
+  assert.deepEqual(items, [added]);
+});
+
+test("文件引用在发送时保留文件名、行号和缩进", async () => {
+  const f = await fixture();
   const recipient: StoreBinding = { ...f.binding, kind: "store", draftKey: f.key, label: "主会话", validate: () => true };
   try {
     f.offer({ kind: "offer", offer: { root: f.anchor, anchor: f.rect, recipients: [recipient], preferred: recipient,
@@ -125,12 +160,12 @@ test("文件引用在目标会话的正文中保留文件名、行号和缩进",
         workspace: { workspaceId: "ws", serverId: fixtureOwner.hostId }, file: { requestedPath: "README.md" },
         kind: "file", lineStart: 40, lineEnd: 40 } }, validForAdd: () => true } });
     f.clickQuote(); f.type("测试能不能加上行数"); f.press("Enter"); await settle();
-    assert.equal(prompt, "引用来源：README.md:40\n>   reload\n\n测试能不能加上行数");
-    assert.equal(f.notes().length, 0);
+    assert.equal(quotedPrompt("", f.tray().items), "引用来源：README.md:40\n>   reload\n\n测试能不能加上行数");
+    assert.equal(f.draft().text, "保留正文");
   } finally { await f.dispose(); }
 });
 
-test("旧版引用按 ID 编辑和删除，保留正文和其他附件", async () => {
+test("所有引用都收进数量按钮，按 ID 编辑和删除，保留正文和其他附件", async () => {
   const f = await fixture();
   try {
     await f.reply("相同原文", "第一条");
@@ -208,6 +243,7 @@ test("文件选区保存多个区块，点击文件名将行范围交给 Paseo",
     }
     assert.equal(f.notes().length, 2);
     assert.match(f.notes()[1].item.text, /  const value = 1;\n\n修改第 22 行/);
+    assert.match(quotedPrompt("", f.tray().items), /src\/example.ts:22-23\n>   const value/);
     const source = decodeExternal(f.tray().items[1]);
     assert.ok(source);
     f.tray().openFile!(source.origin);
