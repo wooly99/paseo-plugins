@@ -43,7 +43,11 @@ function fixture(compact = false) {
         return h(Chip, { key: index, entry: { openLabel: resource?.title ?? "keep", type, detail: `引用 ${type}`, onRemove: null } });
       });
       return h("div", { "data-testid": "user-message", "aria-busy": props.isPending },
-        h("div", null, h("div", { "data-testid": "attachment-line" }, h("div", null, chips))), props.message);
+        h("div", null,
+          h("div", { "data-bubble": "" },
+            h("div", null, h("div", { "data-testid": "attachment-line" }, h("div", null, chips))),
+            props.message.trim() ? h("span", { "data-message-text": "true" }, props.message) : null),
+          h("div", { "data-testid": "user-message-trailing-row" }, "12:00", h("button", null, "Rewind"))));
     }
     return h("div", { "data-testid": "user-message", "aria-busy": props.isPending }, h("div", null, h("div", null,
       props.images.length ? h("div", null, props.images.map((src) => h(Frame, { key: src, onPress: () => open(!opened) }, h("img", { src, alt: opened ? "opened" : "closed" })))) : null,
@@ -81,11 +85,16 @@ test("Paseo 0.22 hides only verified quote chips between images and files, and r
   try {
     await tick();
     assert.equal(controls(f).button.textContent, "1 条引用");
-    assert.deepEqual([...f.native().querySelectorAll("button")].map((chip) => chip.parentElement!.style.display), ["", "none", ""]);
+    const bubble = f.native().querySelector<HTMLElement>("[data-bubble]")!;
+    assert.deepEqual([...bubble.querySelectorAll("button")].map((chip) => chip.parentElement!.style.display), ["", "none", ""]);
     await f.render({ ...defaults, images: [], message: "", attachments: [quote()] });
-    assert.equal(f.native().style.display, "none");
-    dispose();
+    assert.equal(bubble.style.display, "none");
+    assert.equal(controls(f).element.nextSibling, bubble);
     assert.equal(f.native().style.display, "");
+    assert.equal(bubble.nextElementSibling?.textContent, "12:00Rewind");
+    await f.render({ ...defaults, images: [], attachments: [quote()] });
+    assert.equal(bubble.style.display, "");
+    assert.equal(controls(f).element.nextSibling, f.native());
   } finally { dispose(); await f.close(); }
 });
 

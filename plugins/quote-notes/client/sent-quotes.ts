@@ -31,7 +31,7 @@ type Root = { current: unknown };
 type Quote = Readonly<{ id: string; title: string; text: string; url?: string }>;
 type SentRowIdentity = Readonly<{ kind: "provisional"; localId: string }> | Readonly<{ kind: "canonical"; messageId: string }>;
 type SentRow = Readonly<{ serverId: string; agentId: string; row: HTMLElement; localId: string; identity: SentRowIdentity; pending: boolean; native: HTMLElement; slot: HTMLElement; labelText: HTMLElement;
-  quotes: readonly Quote[]; frames: readonly HTMLElement[]; rootOnly: boolean; content: string; root: Root; current: unknown }>;
+  quotes: readonly Quote[]; frames: readonly HTMLElement[]; anchor: HTMLElement; content: string; root: Root; current: unknown }>;
 type Override = Readonly<{ element: HTMLElement; value: string; priority: string; token: string }>;
 type Decoration = { row: SentRow; element: HTMLDivElement; popup: HTMLDivElement; button: HTMLButtonElement; panel: HTMLDivElement;
   expanded: boolean; overrides: readonly Override[]; close(): void };
@@ -234,13 +234,23 @@ export function installSentQuotes(options: {
       })) return;
       labelText = frames[quotes[0].index].labels[0].titleHosts[0];
     }
-    const rootOnly = !props.sender && !props.message.trim() && onlyQuotes &&
-      [...native.querySelectorAll('button,[role="button"],input,textarea,select,a[href],img,video,audio,canvas,[data-message-text],[data-testid="user-message-trailing-row"]')]
-        .every((control) => line?.contains(control));
+    let anchor = native;
+    if (onlyQuotes && !props.message.trim()) {
+      // Paseo 0.22 keeps the timestamp and rewind menu beside the bubble even without text.
+      const trailing = native.querySelector('[data-testid="user-message-trailing-row"]');
+      const bubble = trailing ? trailing.previousElementSibling : native;
+      const controls = 'button,[role="button"],input,textarea,select,a[href],img,video,audio,canvas,[data-message-text]';
+      const canHide = trailing ? line && bubble?.contains(line) : !props.sender;
+      if (canHide && isElement(bubble) && [...bubble.querySelectorAll(controls)].every(control => line?.contains(control))) {
+        if (relinquished.has(bubble)) return;
+        anchor = bubble;
+        hidden = [bubble];
+      }
+    }
     if (root.current !== current) return;
     return { serverId: props.serverId, agentId: props.agentId, row, localId, identity, pending: props.isPending, native, slot, root, current, labelText,
-      quotes: quotes.map(({ id, title, text, url }) => ({ id, title, text, url })), frames: hidden, rootOnly,
-      content: JSON.stringify([locale(), props.serverId, props.agentId, props.message, props.images, props.attachments, rootOnly]) };
+      quotes: quotes.map(({ id, title, text, url }) => ({ id, title, text, url })), frames: hidden, anchor,
+      content: JSON.stringify([locale(), props.serverId, props.agentId, props.message, props.images, props.attachments]) };
   }
   function sameRow(a: SentRow, b: SentRow): boolean {
     const compatible = a.identity.kind === "provisional"
@@ -282,7 +292,7 @@ export function installSentQuotes(options: {
     element.setAttribute(OWNED, "capsule");
     element.setAttribute("aria-busy", String(row.pending));
     element.setAttribute("contenteditable", "true"); element.setAttribute("aria-readonly", "true");
-    Object.assign(element.style, { display: "flex", justifyContent: "flex-end", alignSelf: "flex-end", maxWidth: "100%", marginBottom: "6px", order: "0" });
+    Object.assign(element.style, { display: "flex", justifyContent: "flex-end", alignSelf: "flex-end", maxWidth: "100%", marginBottom: row.anchor === row.native ? "6px" : "0", order: "0" });
     const shadow = element.attachShadow({ mode: "open" });
     shadow.innerHTML = `<style>${CSS}</style><button class="chip" type="button" aria-expanded="false">${ANNOTATION_ICON}<span></span></button>`;
     const button = shadow.querySelector<HTMLButtonElement>(".chip")!;
@@ -355,7 +365,7 @@ export function installSentQuotes(options: {
       const row = readRow(native, commits);
       let decoration = decorations.get(native);
       if (!row) continue;
-      if (decoration && (!sameRow(decoration.row, row) || decoration.element.parentElement !== row.slot || decoration.element.nextSibling !== native ||
+      if (decoration && (!sameRow(decoration.row, row) || decoration.element.nextSibling !== row.anchor ||
           decoration.overrides.some((entry) => !ownsOverride(entry)))) {
         remove(decoration); decorations.delete(native); decoration = undefined;
       }
@@ -366,9 +376,9 @@ export function installSentQuotes(options: {
         annotationPalette(decoration.element, row.labelText, row.slot); annotationPalette(decoration.popup, row.labelText, row.slot);
         const confirmed = readRow(native, commits);
         if (!confirmed || !sameRow(latest, confirmed) || confirmed.root.current !== confirmed.current) continue;
-        decoration.overrides = [...(row.rootOnly ? [native] : []), ...row.frames].map((element) => ({ element, value: element.style.getPropertyValue("display"), priority: element.style.getPropertyPriority("display"), token: crypto.randomUUID() }));
+        decoration.overrides = row.frames.map((element) => ({ element, value: element.style.getPropertyValue("display"), priority: element.style.getPropertyPriority("display"), token: crypto.randomUUID() }));
         decorations.set(native, decoration);
-        row.slot.insertBefore(decoration.element, native); doc.body.append(decoration.popup);
+        row.anchor.before(decoration.element); doc.body.append(decoration.popup);
         for (const override of decoration.overrides) {
           override.element.setAttribute(HIDDEN, override.token); override.element.style.setProperty("display", "none", "important");
         }
