@@ -32,8 +32,10 @@ export function openAgentDraft(anchor: View | null, hostId: string, workspaceId:
     '[data-testid="workspace-new-tab-agent"]';
   const deadline = Date.now() + 5000;
   let arrived = false;
-  const timer = setInterval(() => {
+  // Activate the launcher before the browser paints the New Tab menu.
+  const scan = () => {
     if (Date.now() >= deadline) return stop();
+    frame = requestAnimationFrame(scan);
     if (page.location.pathname !== path) {
       if (arrived) stop();
       return;
@@ -46,9 +48,10 @@ export function openAgentDraft(anchor: View | null, hostId: string, workspaceId:
       button.click();
       break;
     }
-  }, 50);
+  };
+  let frame = requestAnimationFrame(scan);
   function stop() {
-    clearInterval(timer);
+    cancelAnimationFrame(frame);
     page?.removeEventListener("pointerdown", stop, true);
     page?.removeEventListener("keydown", stop, true);
   }

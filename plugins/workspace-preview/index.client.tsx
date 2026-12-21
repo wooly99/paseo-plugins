@@ -8,7 +8,7 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "react-native";
 import {
   createDraftRequest,
@@ -129,31 +129,29 @@ function OpenWorkspace({
   const ready = useWorkspaceLayout(id, (state) => state.panes.length > 0);
   const opened = useRef(false);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!navigation || opened.current) return;
-    // Creation can finish before the host sends the initial layout. Fall back
-    // to native navigation if that update is delayed.
-    const timer = setTimeout(
-      () => {
-        opened.current = true;
-        if (ready && !layout.compact) {
-          try {
-            showExplorer(workspace);
-          } catch (error) {
-            console.warn("Cannot open Explorer", String(error));
-          }
-        }
-        const view = anchor.current;
+    const open = () => {
+      opened.current = true;
+      if (ready && !layout.compact) {
         try {
-          navigation.openWorkspace({ workspaceId: id });
-        } catch {
-          setFailed(true);
-          return;
+          showExplorer(workspace);
+        } catch (error) {
+          console.warn("Cannot open Explorer", String(error));
         }
-        onOpened(view, host.id, id);
-      },
-      ready ? 40 : 3500,
-    );
+      }
+      const view = anchor.current;
+      try {
+        navigation.openWorkspace({ workspaceId: id });
+      } catch {
+        setFailed(true);
+        return;
+      }
+      onOpened(view, host.id, id);
+    };
+    // On desktop and web, navigate before this temporary screen is painted.
+    if (ready && Platform.OS === "web") return open();
+    const timer = setTimeout(open, ready ? 40 : 3500);
     return () => clearTimeout(timer);
   }, [id, host.id, navigation, workspace, ready, layout.compact, onOpened]);
 
