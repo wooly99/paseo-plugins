@@ -2,7 +2,7 @@
   "name": "@wooly99/paseo-workspace-preview",
   "private": true,
   "version": "0.4.0",
-  "description": "Open an empty Paseo workspace with a blank New Agent draft without sending a message.",
+  "description": "Browse project files and changes in Paseo without sending a message or starting an agent.",
   "homepage": "https://github.com/wooly99/paseo-plugins/tree/main/plugins/workspace-preview",
   "license": "MIT",
   "author": "wooly99",

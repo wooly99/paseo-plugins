@@ -7,7 +7,7 @@
 | 插件 | 功能 | Paseo 版本 |
 | --- | --- | --- |
 | [引用回复](plugins/quote-notes/README.zh-CN.md) | 选中多段文字逐条回复，一次发送。也可以针对某段选文单独侧聊。 | 0.11.4 及以上 |
-| [创建空工作区](plugins/workspace-preview/OVERVIEW.md) | 直接打开原生「新建 Agent」空白草稿，无需发消息就能查看「文件」和「更改」。 | 0.22.1 及以上 |
+| [创建空工作区](plugins/workspace-preview/OVERVIEW.md) | 快速查看项目文件和更改，无需发送消息或启动 Agent。 | 0.22.1 及以上 |
 
 ## 从 GitHub 安装
 

@@ -17,8 +17,8 @@ import {
   screenId,
   showExplorer,
 } from "./client/workspace";
-import { hasWorktreePicker, openAgentDraft } from "./client/web";
-import { placeFirst } from "./client/field-order";
+import { hasWorktreePicker, openAgentDraft, placeWebButton } from "./client/web";
+import { compactHeight, compactOffset, fieldGap } from "./client/placement";
 
 function CreateButton({
   onCreated,
@@ -31,20 +31,14 @@ function CreateButton({
   const [busy, setBusy] = useState(false);
   const selected = useProjects({ hosts: [host.id] }).find((ref) => ref.id === project?.id);
   const anchor = useRef<View>(null);
-  const restore = useRef<(() => void) | undefined>(undefined);
   const visible = !!project && isolation === "local";
-  useLayoutEffect(
-    () => () => {
-      restore.current?.();
-      restore.current = undefined;
-    },
-    [visible, layout.compact],
-  );
+  const nativeCompact = layout.compact && Platform.OS !== "web";
+  const [offset, setOffset] = useState<number | null>(null);
+  const hidden = nativeCompact && offset === null;
+  useLayoutEffect(() => {
+    if (visible) return placeWebButton(anchor.current, layout.compact);
+  }, [visible, layout.compact]);
 
-  function arrangeNativeFields() {
-    restore.current?.();
-    restore.current = placeFirst(anchor.current, layout.compact);
-  }
   const create = useMemo(
     () =>
       selected &&
@@ -56,10 +50,10 @@ function CreateButton({
   );
 
   if (!visible) return null;
-  const title = Platform.OS === "web" ? "创建空工作区" : "在项目目录创建空工作区";
+  const disabled = hidden || !create || busy;
   async function onPress() {
-    if (!create || busy) return;
-    if (hasWorktreePicker(anchor.current)) {
+    if (disabled) return;
+    if (hasWorktreePicker(anchor.current) || (nativeCompact && compactOffset(anchor.current) === null)) {
       toast.show("请先选择「项目目录」再创建空工作区", { variant: "info" });
       return;
     }
@@ -72,43 +66,54 @@ function CreateButton({
       setBusy(false);
     }
   }
-  return (
+  const button = (
     <Pressable
-      ref={anchor}
-      onLayout={Platform.OS === "web" ? undefined : arrangeNativeFields}
+      ref={Platform.OS === "web" ? undefined : anchor}
+      onLayout={nativeCompact ? () => setOffset(compactOffset(anchor.current)) : undefined}
+      pointerEvents={hidden ? "none" : "auto"}
+      accessible={!hidden}
       accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ busy, disabled: !create || busy }}
-      disabled={!create || busy}
+      accessibilityLabel="空工作区"
+      accessibilityHint="在项目目录创建空工作区，查看项目文件和更改"
+      accessibilityState={{ busy, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-        ...(Platform.OS === "web" ? { order: -1 } : {}),
+        // Keep the native pickers in place. Only the button moves into the free space.
+        ...(nativeCompact && {
+          marginBottom: -compactHeight - fieldGap,
+          transform: [{ translateY: offset ?? 0 }],
+          zIndex: 1,
+        }),
+        alignSelf: "center",
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "flex-start",
-        gap: layout.compact ? 6 : 5,
-        minHeight: layout.compact ? 56 : 30,
-        paddingHorizontal: layout.compact ? 12 : 10,
-        borderRadius: 9,
-        backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
-        opacity: create ? 1 : 0.55,
+        gap: 8,
+        height: layout.compact ? compactHeight : 32,
+        paddingHorizontal: layout.compact ? 12 : 16,
+        borderRadius: 999,
+        borderWidth: layout.compact ? 0 : 1,
+        borderColor: theme.colors.border,
+        backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
+        opacity: hidden ? 0 : create ? 1 : 0.55,
       })}
     >
-      <View style={{ width: layout.compact ? 20 : 16, alignItems: "center" }}>
+      <View style={{ width: 14, alignItems: "center" }}>
         {busy ? (
           <ActivityIndicator color={theme.colors.foregroundMuted} />
         ) : (
-          <Icon name="Plus" size={16} color={theme.colors.foreground} />
+          <Icon name="Plus" size={14} color={theme.colors.foregroundMuted} />
         )}
       </View>
       <Text
         numberOfLines={1}
-        style={{ fontSize: theme.fontSize?.base ?? 14, color: theme.colors.foreground }}
+        style={{ fontSize: theme.fontSize?.base ?? 14, fontWeight: "500", color: theme.colors.foregroundMuted }}
       >
-        {busy ? "创建中…" : title}
+        {busy ? "创建中…" : "空工作区"}
       </Text>
     </Pressable>
   );
+  return Platform.OS === "web" ? <View ref={anchor}>{button}</View> : button;
 }
 
 type OnOpened = (view: View | null, hostId: string, workspaceId: string) => void;

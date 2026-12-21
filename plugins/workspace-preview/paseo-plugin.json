@@ -1,6 +1,6 @@
 {
   "id": "workspace-preview",
   "name": "创建空工作区",
-  "description": "创建工作区并打开「新建 Agent」空白草稿，无需发送消息就能查看更改和文件。",
+  "description": "快速查看项目文件和更改，无需发送消息或启动 Agent。",
   "requirements": { "paseo": ">=0.22.1" }
 }
