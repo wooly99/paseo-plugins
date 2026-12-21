@@ -8,10 +8,11 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { createOnce, screenId, showExplorer } from "./client/workspace";
 import { hasWorktreePicker } from "./client/web";
+import { placeFirst } from "./client/field-order";
 
 function CreateButton({
   client,
@@ -24,6 +25,20 @@ function CreateButton({
   const [busy, setBusy] = useState(false);
   const selected = useProjects({ hosts: [host.id] }).find((ref) => ref.id === project?.id);
   const anchor = useRef<View>(null);
+  const restore = useRef<(() => void) | undefined>(undefined);
+  const visible = !!project && isolation === "local";
+  useLayoutEffect(
+    () => () => {
+      restore.current?.();
+      restore.current = undefined;
+    },
+    [visible, layout.compact],
+  );
+
+  function arrangeNativeFields() {
+    restore.current?.();
+    restore.current = placeFirst(anchor.current, layout.compact);
+  }
   const create = useMemo(
     () =>
       selected &&
@@ -34,7 +49,7 @@ function CreateButton({
     [client, paseo, selected],
   );
 
-  if (!project || isolation !== "local") return null;
+  if (!visible) return null;
   const title = Platform.OS === "web" ? "创建空工作区" : "在项目目录创建空工作区";
   async function onPress() {
     if (!create || busy) return;
@@ -54,28 +69,32 @@ function CreateButton({
   return (
     <Pressable
       ref={anchor}
+      onLayout={Platform.OS === "web" ? undefined : arrangeNativeFields}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ busy, disabled: !create || busy }}
       disabled={!create || busy}
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        ...(Platform.OS === "web" ? { order: -1 } : {}),
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
-        gap: 5,
-        minHeight: layout.compact ? 48 : 30,
-        paddingHorizontal: 10,
+        justifyContent: "flex-start",
+        gap: layout.compact ? 6 : 5,
+        minHeight: layout.compact ? 56 : 30,
+        paddingHorizontal: layout.compact ? 12 : 10,
         borderRadius: 9,
         backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
         opacity: create ? 1 : 0.55,
       })}
     >
-      {busy ? (
-        <ActivityIndicator color={theme.colors.foregroundMuted} />
-      ) : (
-        <Icon name="Plus" size={16} color={theme.colors.foreground} />
-      )}
+      <View style={{ width: layout.compact ? 20 : 16, alignItems: "center" }}>
+        {busy ? (
+          <ActivityIndicator color={theme.colors.foregroundMuted} />
+        ) : (
+          <Icon name="Plus" size={16} color={theme.colors.foreground} />
+        )}
+      </View>
       <Text
         numberOfLines={1}
         style={{ fontSize: theme.fontSize?.base ?? 14, color: theme.colors.foreground }}
