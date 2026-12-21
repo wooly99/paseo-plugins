@@ -31,8 +31,8 @@
     "shared/"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "typecheck": "tsc --noEmit && tsc -p plugins/workspace-preview/tsconfig.json",
+    "test": "tsx --test tests/*.test.ts plugins/workspace-preview/tests/*.test.ts"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.0",

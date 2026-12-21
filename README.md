@@ -1,6 +1,17 @@
-# Quote Reply
+# Paseo plugins
 
 English | [简体中文](README.zh-CN.md)
+
+The two plugins install independently. Quote Reply stays at the repository root to preserve its Git install URL.
+
+| Plugin | Local install from the repository root | Purpose |
+| --- | --- | --- |
+| [Quote Reply](OVERVIEW.md) | `paseo plugin install .` | Quote passages, reply to them, or ask in a side chat |
+| [Create Empty Workspace](plugins/workspace-preview/OVERVIEW.md) | `paseo plugin install ./plugins/workspace-preview` | Open a native New Tab without starting a chat |
+
+Run `npm ci --ignore-scripts`, `npm run typecheck` and `npm test` at the root to check both plugins. Reload the one you changed with `paseo plugin reload quote-notes` or `paseo plugin reload workspace-preview`.
+
+## Quote Reply
 
 **Possibly the best way to quote and reply in Paseo.**
 

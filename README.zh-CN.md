@@ -1,6 +1,17 @@
-# 引用回复（Quote Reply）
+# Paseo 插件
 
 [English](README.md) | 简体中文
+
+仓库包含两个可以独立安装的插件。引用回复保留在根目录，原有 Git 安装地址继续可用。
+
+| 插件 | 本地安装命令（在仓库根目录执行） | 用途 |
+| --- | --- | --- |
+| [引用回复](OVERVIEW.zh-CN.md) | `paseo plugin install .` | 逐段引用、回复或发起侧聊 |
+| [创建空工作区](plugins/workspace-preview/OVERVIEW.md) | `paseo plugin install ./plugins/workspace-preview` | 从「新建 workspace」直接进入原生「新建标签页」，无需发起聊天 |
+
+两个插件共用根目录的开发依赖。在根目录执行 `npm ci --ignore-scripts`、`npm run typecheck` 和 `npm test` 即可检查两者。修改后使用 `paseo plugin reload quote-notes` 或 `paseo plugin reload workspace-preview` 重载对应插件。
+
+## 引用回复（Quote Reply）
 
 **可能是 Paseo 上最好用的引用回复插件。**
 

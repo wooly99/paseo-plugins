@@ -1,0 +1,6 @@
+{
+  "id": "workspace-preview",
+  "name": "创建空工作区",
+  "description": "在项目目录中创建一个普通工作区，直接进入新建标签页，无需发送消息。",
+  "requirements": { "paseo": ">=0.22.1" }
+}

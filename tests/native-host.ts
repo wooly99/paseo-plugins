@@ -1,15 +1,24 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { compileFunction } from "node:vm";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { z } from "zod";
 import { createDraftHost, MODULE_SIGNATURES, resolveModuleIds } from "../client/host-draft-bridge";
 
-const bundleDirectory = "/Applications/Paseo.app/Contents/Resources/app-dist/_expo/static/js/web";
+const appDist = process.platform === "win32" && process.env.LOCALAPPDATA
+  ? join(process.env.LOCALAPPDATA, "Programs", "Paseo", "resources", "app-dist")
+  : "/Applications/Paseo.app/Contents/Resources/app-dist";
 function installedBundle(): string {
-  const files = readdirSync(bundleDirectory).filter((name) => /^index-.*\.js$/.test(name));
+  const bundleDirectory = join(appDist, "_expo", "static", "js", "web");
+  let files = readdirSync(bundleDirectory).filter((name) => /^index-.*\.js$/.test(name));
+  // Some builds include lazy chunks also named index-*.js. Use the app's entry script.
+  if (files.length > 1) {
+    const html = readFileSync(join(appDist, "index.html"), "utf8");
+    files = files.filter(name => html.includes(name));
+  }
   if (files.length !== 1) throw new Error("Set PASEO_BUNDLE to the intended Paseo web bundle");
-  return `${bundleDirectory}/${files[0]}`;
+  return join(bundleDirectory, files[0]);
 }
 export const bundlePath = process.env.PASEO_BUNDLE ?? installedBundle();
 export const bundle = readFileSync(bundlePath, "utf8");
