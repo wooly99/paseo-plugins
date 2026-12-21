@@ -11,9 +11,11 @@ export function hasWorktreePicker(anchor: View | null) {
   return !!row?.querySelector('[data-testid="new-workspace-worktree-picker-trigger"]');
 }
 
+type AgentButton = { getClientRects(): { length: number }; click(): void };
+
 type Page = {
   location: { pathname: string };
-  querySelector(selector: string): { getClientRects(): { length: number }; click(): void } | null;
+  querySelectorAll(selector: string): Iterable<AgentButton>;
   addEventListener(event: string, listener: () => void, capture: boolean): void;
   removeEventListener(event: string, listener: () => void, capture: boolean): void;
 };
@@ -37,10 +39,13 @@ export function openAgentDraft(anchor: View | null, hostId: string, workspaceId:
       return;
     }
     arrived = true;
-    const button = page.querySelector(selector);
-    if (!button?.getClientRects().length) return;
-    stop();
-    button.click();
+    // Previous screens can retain hidden copies of this same workspace.
+    for (const button of page.querySelectorAll(selector)) {
+      if (!button.getClientRects().length) continue;
+      stop();
+      button.click();
+      break;
+    }
   }, 50);
   function stop() {
     clearInterval(timer);
