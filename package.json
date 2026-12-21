@@ -1,54 +1,17 @@
 {
-  "name": "@wooly99/paseo-quote-notes",
-  "version": "0.3.0",
-  "description": "Reply to individual quotes in Paseo drafts and open a reusable side chat on desktop and mobile.",
-  "keywords": [
-    "chat",
-    "paseo",
-    "paseo-plugin",
-    "quote",
-    "reply"
-  ],
-  "homepage": "https://github.com/wooly99/paseo-plugins#readme",
+  "name": "@wooly99/paseo-plugins",
+  "private": true,
+  "description": "Paseo plugins for quoting messages and opening workspaces without starting a chat.",
   "license": "MIT",
-  "author": "wooly99",
-  "contributors": [
-    "xzthemeofsss",
-    "Chechulin Serhii"
-  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wooly99/paseo-plugins.git"
   },
-  "files": [
-    "paseo-plugin.json",
-    "OVERVIEW.md",
-    "OVERVIEW.*.md",
-    "index.client.tsx",
-    "client/",
-    "assets/",
-    "index.server.ts",
-    "shared/"
+  "workspaces": [
+    "plugins/*"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc -p plugins/workspace-preview/tsconfig.json",
-    "test": "tsx --test tests/*.test.ts plugins/workspace-preview/tests/*.test.ts"
-  },
-  "devDependencies": {
-    "@getpaseo/plugin": "0.22.0",
-    "@tanstack/react-query": "^5.90.11",
-    "@types/jsdom": "^30.0.0",
-    "@types/node": "^26.6.5",
-    "@types/react": "~19.2.0",
-    "@types/react-dom": "19.2.3",
-    "esbuild": "^0.28.2",
-    "jsdom": "^29.1.1",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "react-native": "0.81.5",
-    "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
-    "zod": "^4.4.3",
-    "zustand": "^5.0.8"
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test --workspaces"
   }
 }
