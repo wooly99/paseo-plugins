@@ -8,7 +8,7 @@ import {
   useWorkspaceLayout,
 } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "react-native";
 import {
   createDraftRequest,
@@ -127,33 +127,40 @@ function OpenWorkspace({
   const anchor = useRef<View>(null);
   const workspace = useWorkspaceLayout(id);
   const ready = useWorkspaceLayout(id, (state) => state.panes.length > 0);
-  const opened = useRef(false);
+  const attempted = useRef(false);
   const [failed, setFailed] = useState(false);
-  useLayoutEffect(() => {
-    if (!navigation || opened.current) return;
-    const open = () => {
-      opened.current = true;
-      if (ready && !layout.compact) {
-        try {
-          showExplorer(workspace);
-        } catch (error) {
-          console.warn("Cannot open Explorer", String(error));
-        }
-      }
-      const view = anchor.current;
+  const open = useCallback(() => {
+    if (!navigation) return;
+    attempted.current = true;
+    if (ready && !layout.compact) {
       try {
-        navigation.openWorkspace({ workspaceId: id });
-      } catch {
-        setFailed(true);
-        return;
+        showExplorer(workspace);
+      } catch (error) {
+        console.warn("Cannot open Explorer", String(error));
       }
-      onOpened(view, host.id, id);
-    };
-    // On desktop and web, navigate before this temporary screen is painted.
-    if (ready && Platform.OS === "web") return open();
-    const timer = setTimeout(open, ready ? 40 : 3500);
-    return () => clearTimeout(timer);
+    }
+    const view = anchor.current;
+    try {
+      navigation.openWorkspace({ workspaceId: id });
+    } catch {
+      setFailed(true);
+      return;
+    }
+    onOpened(view, host.id, id);
   }, [id, host.id, navigation, workspace, ready, layout.compact, onOpened]);
+
+  useEffect(() => {
+    if (!navigation || attempted.current || failed) return;
+    // On web, navigating during the plugin screen's mount can silently do nothing.
+    const timer = setTimeout(open, ready ? (Platform.OS === "web" ? 0 : 40) : 3500);
+    return () => clearTimeout(timer);
+  }, [navigation, open, ready, failed]);
+
+  useEffect(() => {
+    // openWorkspace returns void. Bound the wait even if the layout keeps changing.
+    const timer = setTimeout(() => setFailed(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <View
@@ -166,9 +173,20 @@ function OpenWorkspace({
       }}
     >
       {!navigation || failed ? (
-        <Text style={{ color: theme.colors.foreground, fontSize: theme.fontSize?.base ?? 14 }}>
-          工作区已创建，请从左侧栏打开。
-        </Text>
+        <View style={{ alignItems: "center", gap: 12 }}>
+          <Text style={{ color: theme.colors.foreground, fontSize: theme.fontSize?.base ?? 14 }}>
+            工作区已创建，可从侧栏打开。
+          </Text>
+          {navigation && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={open}
+              style={{ backgroundColor: theme.colors.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
+            >
+              <Text style={{ color: theme.colors.accentForeground }}>重新打开工作区</Text>
+            </Pressable>
+          )}
+        </View>
       ) : (
         <ActivityIndicator color={theme.colors.foregroundMuted} />
       )}
@@ -185,10 +203,10 @@ export default function contribute(client: PluginClientContext) {
     client.openScreen({ screenId, params: { workspaceId } });
   }
   const onOpened: OnOpened = (view, hostId, id) => {
-    if (!draft.take(hostId, id)) return;
     if (Platform.OS === "web") {
-      cancel = openAgentDraft(view, hostId, id);
-    } else {
+      cancel?.();
+      cancel = openAgentDraft(view, hostId, id, () => draft.take(hostId, id));
+    } else if (draft.take(hostId, id)) {
       void Linking.openURL(nativeDraftUrl(hostId, id)).catch(() =>
         console.warn("Cannot open the Agent draft on this device"),
       );
@@ -197,7 +215,7 @@ export default function contribute(client: PluginClientContext) {
   const screen = client.addScreen({
     id: screenId,
     title: "打开工作区",
-    Component: (props) => <OpenWorkspace {...props} onOpened={onOpened} />,
+    Component: (props) => <OpenWorkspace key={props.params.workspaceId} {...props} onOpened={onOpened} />,
   });
   const button = client.addNewWorkspaceItem({
     id: "create-empty-workspace",

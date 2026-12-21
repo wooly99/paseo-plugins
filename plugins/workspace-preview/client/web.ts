@@ -22,7 +22,7 @@ type Page = {
 
 // The plugin layout API cannot open a draft. Use the native Agent launcher
 // once, after the new workspace has mounted, and yield to any user input.
-export function openAgentDraft(anchor: View | null, hostId: string, workspaceId: string) {
+export function openAgentDraft(anchor: View | null, hostId: string, workspaceId: string, takeDraft: () => boolean) {
   if (Platform.OS !== "web") return;
   const page = (anchor as { ownerDocument?: Page } | null)?.ownerDocument;
   if (!page || !/^[\w-]+$/.test(hostId) || !/^[\w-]+$/.test(workspaceId)) return;
@@ -45,7 +45,8 @@ export function openAgentDraft(anchor: View | null, hostId: string, workspaceId:
     for (const button of page.querySelectorAll(selector)) {
       if (!button.getClientRects().length) continue;
       stop();
-      button.click();
+      // A failed navigation must leave the draft request available for retry.
+      if (takeDraft()) button.click();
       break;
     }
   };

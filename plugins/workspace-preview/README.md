@@ -10,6 +10,8 @@ Open a project in Paseo without sending a message. This plugin adds one button t
 2. Press **创建空工作区**. The button appears before the project picker on desktop and above it on a phone.
 3. The workspace opens with a blank **New Agent** draft. Browse Files and Changes without sending anything. On a small screen, open the Explorer from Paseo's own controls.
 
+If **打开工作区** is still visible after five seconds, press **重新打开工作区** or select the workspace in the sidebar. Retrying opens the same workspace without creating another one.
+
 Selecting a project alone creates nothing. Each press creates a regular workspace that stays available until you archive it yourself. The plugin opens the draft only at creation. Returning to a workspace leaves its tabs alone. The plugin never sends a prompt or starts an agent.
 
 ## Install
