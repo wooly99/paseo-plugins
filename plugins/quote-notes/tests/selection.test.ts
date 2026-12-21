@@ -68,9 +68,10 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
     assert.equal(f.resolveKeyboardFocusScope({ target: f.field(), commandCenterOpen: false }), "editable");
     f.type("输入法");
     f.field().dispatchEvent(new f.win.CompositionEvent("compositionstart"));
-    f.press("Enter", { ctrlKey: true }); f.press("Escape"); f.action("save").click();
+    f.press("Enter"); f.press("Escape"); f.action("save").click();
     f.field().dispatchEvent(new f.win.CompositionEvent("compositionend"));
-    f.press("Enter", { isComposing: true, ctrlKey: true }); f.press("Enter");
+    assert.equal(f.press("Enter", { isComposing: true }), true);
+    assert.equal(f.press("Enter", { shiftKey: true }), true);
     assert.ok(f.editor());
     f.press("Escape");
     assert.equal(f.editor(), null);
@@ -78,7 +79,10 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
     f.input.dispatchEvent(new f.win.Event("pointerdown", { bubbles: true }));
     assert.equal(f.editor(), null);
     assert.deepEqual(f.draft(), { text: "保留正文", attachments: [f.other] });
-    await f.select("最终选文"); f.type("统一处理"); f.press("Enter", { ctrlKey: true }); await settle();
+    await f.select("最终选文"); f.type("统一处理");
+    assert.equal(f.press("Enter"), false);
+    await settle();
+    assert.equal(f.editor(), null);
     assert.equal(f.notes()[0].item.text, "> 最终选文\n\n统一处理");
     assert.equal(f.doc.querySelector("[data-paseo-quote-source]"), null);
   } finally { await f.dispose(); }
@@ -100,7 +104,7 @@ test("所有引用都收进数量按钮，按 ID 编辑和删除，保留正文�
       f.tray().edit({ item, annotation: parsed.annotation });
     };
     edit(); f.type("临时文字"); f.press("Escape"); assert.equal(f.notes()[0].item.subtitle, "第一条");
-    edit(); f.type("改成十分钟\n请同步文档"); f.action("save").click(); await settle();
+    edit(); f.type("改成十分钟\n请同步文档"); f.press("Enter", { ctrlKey: true }); await settle();
     assert.equal(f.notes()[0].item.text, "> 相同原文\n\n改成十分钟\n请同步文档");
     assert.deepEqual(f.notes()[1], second);
     await f.reply("第三段", "第三条");

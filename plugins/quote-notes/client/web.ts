@@ -355,7 +355,10 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
       event.stopPropagation();
       if (composing || event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") { event.preventDefault(); cancel(); }
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submit(); }
+      if (event.target === field && event.key === "Enter" && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        void submit();
+      }
     });
     position();
     field.focus({ preventScroll: true });

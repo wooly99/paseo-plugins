@@ -9,7 +9,7 @@ Quote several passages, write a reply to each, then send them all in one message
 ## Desktop
 
 1. Select text in a conversation and click **Quote**. In a text editor or Markdown preview, the button names the receiving chat. It prefers the last focused chat in this workspace. Use the arrow to switch chats.
-2. Check the passage, write your reply, then click **Add to draft**. Enter inserts a newline. Ctrl+Enter or ⌘+Enter saves. Cancel, Escape or clicking outside discards the current edit.
+2. Check the passage, write your reply, then press Enter or click **Add to draft**. Shift+Enter inserts a newline. Ctrl+Enter and ⌘+Enter still save the reply. Cancel, Escape or clicking outside discards the current edit.
 3. From the first quote onward, a single count appears above the composer. Click it to review, edit or remove individual entries. Quote borders and action buttons follow Paseo’s accent color.
 4. Send the draft with Paseo’s regular controls. Each original and reply travels in one attachment.
 
