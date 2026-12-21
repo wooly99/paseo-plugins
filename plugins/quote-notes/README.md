@@ -35,15 +35,14 @@ Connect to the same host. In Settings → Plugins, allow **Quote Reply** to run 
 
 1. Select and copy a passage from chat. Tap **Paste as quote** above the composer.
 2. Write a reply in the [bottom sheet](assets/mobile.png) and tap **Add to draft**. If clipboard access is unavailable, paste the passage manually.
-3. Tap the quote count to review, edit or remove a pair. Add any overall instructions and tap **Send with quotes**. Both devices will show the full message. If the agent is busy, the message joins its queue.
-
-**Send with quotes** sends text and quotes only. Other attachments stay in the draft. To include images or files, tap the quote count, choose **Move quotes into the message** and use the regular send button. Using the phone’s regular send button directly sends quotes as attachments, which other devices may omit from history.
+3. The passage and reply appear at the end of the message. Each new pair starts a separate paragraph with one blank line between pairs. Edit the text in the composer or repeat the steps to quote another passage.
+4. Tap Paseo’s regular send button. You can include images and files in the same message. Both devices show the quoted text in chat history.
 
 The plugin reads the clipboard only when you tap **Paste as quote**. The app’s text renderer controls selection boundaries and **Copy as Markdown**. File selection is available on desktop.
 
 ## Setup
 
-Desktop support starts at Paseo 0.11.4. Automatic conversion was tested on 0.22.2. Versions without compatible send controls or composer APIs keep using attachments. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone send action has been tested in a browser harness. Physical Android and iOS devices remain untested.
+Desktop support starts at Paseo 0.11.4. Automatic conversion was tested on 0.22.2. Versions without compatible send controls or composer APIs keep using attachments. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone draft flow has been tested in a browser harness. Physical Android and iOS devices remain untested.
 
 Choose either Git or a local checkout on your Paseo host. Installation and tests require no messages to a model.
 
@@ -75,7 +74,7 @@ Tests load modules from a local Paseo installation. Set `PASEO_BUNDLE` to the ap
 
 The plugin runs as trusted code and reads selections, receiving chats, drafts, sent attachments and plugin preferences. Desktop integration inspects Paseo’s own same-origin scripts to locate the UI and draft interfaces. App upgrades can require adapter updates. Disabling the plugin leaves saved quotes as native attachments.
 
-Adding a quote to a draft makes no model request. Paseo sends messages and side chat questions to the configured model provider. The phone attachment picker under **+** sends its search input to the current host for preview. No separate backend, account or token is required.
+Adding a quote to a draft makes no model request. Paseo sends messages and side chat questions to the configured model provider. No separate backend, account or token is required.
 
 ## Credits and license
 

@@ -4,8 +4,8 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { createSideChats } from "../client/actions";
 import type { DraftMenu } from "../client/draft-pills";
 import { decodeExternal } from "../client/external-origin";
-import { decodeAnnotation, mobileQuote, QUOTE_SOURCE } from "../shared/quote";
-import { quotedPrompt, sendQuotes } from "../client/reply";
+import { decodeAnnotation, formatQuote, QUOTE_SOURCE } from "../shared/quote";
+import { mergeQuotes, quotedPrompt } from "../client/reply";
 import { installQuoteComposer } from "../client/web";
 import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
 import type { ExternalSelection } from "../client/host-source-bridge";
@@ -124,31 +124,35 @@ test("保留引用按钮和输入框，按发送快捷键时才合并，普通�
   } finally { await f.dispose(); }
 });
 
-test("手机带引用发送失败时保留草稿，成功时保留等待期间的新内容", async () => {
-  let prompt = "正文", fail = true;
-  const item = mobileQuote("第一段", "回复");
-  const added = mobileQuote("下一段", "第二条");
-  let items = [item];
-  const client = {
-    composers: () => [{
-      prompt, attachments: items.map(item => ({ sourceId: QUOTE_SOURCE, item })),
-      setPrompt(text: string) { prompt = text; },
-      removeAttachment({ itemId }: { itemId: string }) { items = items.filter(i => i.id !== itemId); },
-    }],
-    paseo: { agents: { ref: () => ({ async send(text: string, options: unknown) {
-      assert.equal(text, "正文\n\n> 第一段\n\n回复");
-      assert.deepEqual(options, { activeTurnBehavior: "queue" });
-      if (fail) throw new Error("offline");
-      prompt = "新正文"; items.push(added);
-    } }) } },
-  } as unknown as PluginClientContext;
-  await assert.rejects(sendQuotes(client, "agent-one"), /offline/);
-  assert.equal(prompt, "正文");
-  assert.deepEqual(items, [item]);
-  fail = false;
-  await sendQuotes(client, "agent-one");
-  assert.equal(prompt, "新正文");
-  assert.deepEqual(items, [added]);
+test("手机连续加入引用按段追加，保留多行原文和回复，段落之间只留一个空行", () => {
+  const draft = {
+    prompt: "", attachments: [],
+    setPrompt(text: string) { this.prompt = text; },
+    removeAttachment() { assert.fail("没有引用附件需要移除"); },
+  };
+  const add = (text: string, comment: string) =>
+    mergeQuotes(draft, { reply: { quote: formatQuote({ text, code: null }), comment } });
+  add("第一段\r\n第二行", "回复一\n补充说明");
+  const first = "> 第一段\n> 第二行\n\n回复一\n补充说明";
+  assert.equal(draft.prompt, first);
+  draft.prompt += "\n\n临时补充\n\n\n";
+  add("第二段", "回复二");
+  add("第三段", "回复三");
+  assert.equal(draft.prompt, first + "\n\n临时补充\n\n> 第二段\n\n回复二\n\n> 第三段\n\n回复三");
+});
+
+test("手机加入新引用时把旧版引用写入正文，保留其他附件", () => {
+  const item = { id: "old", identifier: "注释", title: "旧段", url: "paseo://quote/old", resourceType: "quote", text: "> 旧段\n\n旧回复" };
+  const removed: string[] = [];
+  const draft = {
+    prompt: "原有正文",
+    attachments: [{ sourceId: QUOTE_SOURCE, item }, { sourceId: "other", item: { ...item, id: "other" } }],
+    setPrompt(text: string) { this.prompt = text; },
+    removeAttachment({ itemId }: { itemId: string }) { removed.push(itemId); },
+  };
+  mergeQuotes(draft, { reply: { quote: "> 新段", comment: "新回复" } });
+  assert.equal(draft.prompt, "原有正文\n\n> 旧段\n\n旧回复\n\n> 新段\n\n新回复");
+  assert.deepEqual(removed, ["old"]);
 });
 
 test("文件引用在发送时保留文件名、行号和缩进", async () => {

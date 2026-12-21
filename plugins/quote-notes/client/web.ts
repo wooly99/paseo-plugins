@@ -397,7 +397,7 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
     if (key && ((keys.includes("mod") && !key.ctrlKey && !key.metaKey) ||
       document.querySelector('[data-testid="composer-autocomplete-popover"]'))) return;
     const [composer] = client.composers({ agentId });
-    const text = composer && mergeQuotes(composer, input.value, locale());
+    const text = composer && mergeQuotes(composer, { prompt: input.value, locale: locale() });
     if (!text) return;
     event.preventDefault();
     event.stopImmediatePropagation();

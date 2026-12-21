@@ -1,22 +1,6 @@
-import type { PluginAttachmentItem } from "@getpaseo/plugin";
-
+// Identifiers used by existing attachment drafts and older sent messages.
 export const QUOTE_SOURCE = "selection-v1";
 export const mobileIdentifiers = { zh: "注释", en: "Note" } as const;
-
-// Hermes may not expose Web Crypto. These IDs only distinguish local attachments.
-function localId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (key) => {
-    const digit = Math.floor(Math.random() * 16);
-    return (key === "x" ? digit : (digit & 3) | 8).toString(16);
-  });
-}
-
-export function mobileQuote(text: string, reply = "", language: "en" | "zh" = "zh"): PluginAttachmentItem {
-  const id = localId();
-  const title = text.trim().replace(/\s+/g, " ").slice(0, 64);
-  return { id, identifier: mobileIdentifiers[language], title, resourceType: "quote", url: `paseo://quote/${id}`,
-    ...encodeAnnotation({ quote: formatQuote({ text, code: null }), comment: reply.trim() }) };
-}
 
 export interface QuoteSource {
   /** Markdown when the host could serialize the selection, rendered text otherwise. */
@@ -43,7 +27,7 @@ export function formatQuote(source: QuoteSource): string {
   return quoteLines(body);
 }
 
-export function quoteLines(body: string) {
+export function quoteLines(body: string): string {
   return body
     .split(/\r?\n/)
     .map((line) => (line.trim() ? `> ${line}` : ">"))

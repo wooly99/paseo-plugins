@@ -6,11 +6,11 @@ Reply to several passages in one Paseo message. Each quote stays with its own re
 
 On desktop, select text in chat, a text file or a Markdown preview. Click **Quote**, write a reply and choose **Add to draft**. For files, the button names the receiving chat. Click a filename to reopen the source. Editor quotes include the original line range, which can shift after edits.
 
-On a phone, copy a chat passage, tap **Paste as quote**, enter a reply and add it to the draft. Paseo may also show a native attachment summary for the same quotes.
+Desktop keeps quotes above the composer. Click the count to review, edit or remove replies.
 
-On both platforms, tap the count above the composer to review, edit or remove replies. Quotes stay out of the main input while you write.
+On a phone, copy a chat passage, tap **Paste as quote**, write a reply in the sheet and tap **Add to draft**. The passage and reply appear at the end of the composer, with a blank line between pairs. Edit the text there before sending.
 
-Use Paseo’s send button or shortcut on desktop and **Send with quotes** on a phone. Each passage and reply goes into the same text message, visible in both devices’ chat history. To include images or files on a phone, tap the count, move the quotes into the message and use the regular send button. Using that button directly can leave quotes out of the history on other devices.
+Use Paseo’s regular send button on either device, or the send shortcut on desktop. The quoted text appears in both devices’ chat history. Images and files can go in the same message.
 
 ## Ask in side chat
 
@@ -20,6 +20,6 @@ For a chat quote, **Ask in side chat** sends the question immediately to a separ
 
 Enable the plugin on the host and allow it on each device. Disable the older quote plugin if present. Desktop requires Paseo 0.11.4 or later. Automatic conversion was tested on 0.22.2. Older versions may still send attachments. Side chats require the workspace layout API. No additional accounts, tokens or external tools are needed.
 
-The plugin reads selections, chats in the workspace, drafts, sent attachments and source preferences. The host stores separate settings for chat, files and Markdown. Mobile shows the shared chat setting. The plugin reads the clipboard on explicit paste. The attachment picker sends search input to the host for preview.
+The plugin reads selections, chats in the workspace, drafts, sent attachments and source preferences. The host stores separate settings for chat, files and Markdown. Mobile shows the shared chat setting. The plugin reads the clipboard on explicit paste.
 
 Paseo sends your messages to the configured model provider. A new side chat receives the question, selected passage and a limited excerpt of the main thread. Further questions use the side chat’s history. Desktop integration reads same-origin Paseo scripts to identify native components. Host updates may affect compatibility.
