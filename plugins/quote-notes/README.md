@@ -38,11 +38,11 @@ Connect to the same host. In Settings → Plugins, allow **Quote Reply** to run 
 3. The passage and reply appear at the end of the message. Each new pair starts a separate paragraph with one blank line between pairs. Edit the text in the composer or repeat the steps to quote another passage.
 4. Tap Paseo’s regular send button. You can include images and files in the same message. Both devices show the quoted text in chat history.
 
-The plugin reads the clipboard only when you tap **Paste as quote**. The app’s text renderer controls selection boundaries and **Copy as Markdown**. File selection is available on desktop.
+The plugin reads the clipboard only when you tap **Paste as quote**. The native phone apps in Paseo 0.23.0 do not expose chat selections or the system selection menu to plugins, so copy the passage first. File selection is available on desktop.
 
 ## Setup
 
-Desktop support starts at Paseo 0.11.4. Automatic conversion was tested on 0.22.2. Versions without compatible send controls or composer APIs keep using attachments. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone draft flow has been tested in a browser harness. Physical Android and iOS devices remain untested.
+Desktop support starts at Paseo 0.11.4. Merging quotes at send time was tested on 0.22.2 and 0.23.0. The rich-text composer preserves file paths and commands. Versions without compatible send controls or composer APIs keep using attachments. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone draft flow has been tested in a browser harness. Physical Android and iOS devices remain untested.
 
 Choose either Git or a local checkout on your Paseo host. Installation and tests require no messages to a model.
 

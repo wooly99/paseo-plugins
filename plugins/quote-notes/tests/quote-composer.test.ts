@@ -24,10 +24,15 @@ for (const outcome of ["published", "aborted", "ambiguous"] as const) {
     const originalRequire = Object.getOwnPropertyDescriptor(globalThis, "__r"), originalFetch = globalThis.fetch;
     const lifetime = new AbortController();
     const foreign = dom.window.document.createElement("script"); foreign.src = "paseo://foreign/index.js";
+    const shared = dom.window.document.createElement("script"); shared.src = "paseo://app/__common.js";
     const own = dom.window.document.createElement("script"); own.src = "paseo://app/index.js";
-    dom.window.document.head.append(foreign, own);
+    dom.window.document.head.append(foreign, shared, own);
     Reflect.set(globalThis, "__r", (id: number) => { assert.equal(id, ids.registry); return { pluginRegistry }; });
-    globalThis.fetch = async (url) => { assert.equal(String(url), own.src); return new Response(bundle); };
+    globalThis.fetch = async (url) => {
+      if (String(url) === shared.src) return new Response("r(d[1]).pluginRegistry.subscribe(t)");
+      assert.equal(String(url), own.src);
+      return new Response(bundle);
+    };
     try {
       let settled = false;
       const discovery = discoverInstallationOwner({ client, signal: lifetime.signal });

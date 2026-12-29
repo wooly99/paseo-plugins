@@ -18,7 +18,7 @@ For a chat quote, **Ask in side chat** sends the question immediately to a separ
 
 ## Setup and data
 
-Enable the plugin on the host and allow it on each device. Disable the older quote plugin if present. Desktop requires Paseo 0.11.4 or later. Automatic conversion was tested on 0.22.2. Older versions may still send attachments. Side chats require the workspace layout API. No additional accounts, tokens or external tools are needed.
+Enable the plugin on the host and allow it on each device. Disable the older quote plugin if present. Desktop requires Paseo 0.11.4 or later. Merging quotes at send time was tested on 0.22.2 and 0.23.0. Older versions may still send attachments. Side chats require the workspace layout API. No additional accounts, tokens or external tools are needed.
 
 The plugin reads selections, chats in the workspace, drafts, sent attachments and source preferences. The host stores separate settings for chat, files and Markdown. Mobile shows the shared chat setting. The plugin reads the clipboard on explicit paste.
 

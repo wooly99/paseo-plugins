@@ -1,15 +1,23 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { compileFunction } from "node:vm";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { z } from "zod";
 import { createDraftHost, MODULE_SIGNATURES, resolveModuleIds } from "../client/host-draft-bridge";
 
-const appDist = process.platform === "win32" && process.env.LOCALAPPDATA
-  ? join(process.env.LOCALAPPDATA, "Programs", "Paseo", "resources", "app-dist")
-  : "/Applications/Paseo.app/Contents/Resources/app-dist";
+function installedAppDist(): string {
+  // Desktop sets PASEO_CLI to resources/bin/paseo[.cmd], including custom installs.
+  if (process.env.PASEO_CLI) {
+    const dist = join(dirname(process.env.PASEO_CLI), "..", "app-dist");
+    if (existsSync(join(dist, "index.html"))) return dist;
+  }
+  return process.platform === "win32" && process.env.LOCALAPPDATA
+    ? join(process.env.LOCALAPPDATA, "Programs", "Paseo", "resources", "app-dist")
+    : "/Applications/Paseo.app/Contents/Resources/app-dist";
+}
 function installedBundle(): string {
+  const appDist = installedAppDist();
   const bundleDirectory = join(appDist, "_expo", "static", "js", "web");
   let files = readdirSync(bundleDirectory).filter((name) => /^index-.*\.js$/.test(name));
   // Some builds include lazy chunks also named index-*.js. Use the app's entry script.
@@ -38,7 +46,7 @@ for (const chunk of bundle.split(/(?=__d\(function\()/)) {
 const ids = resolveModuleIds(bundle, MODULE_SIGNATURES);
 const extras = resolveModuleIds(bundle, {
   persistence: ["createDraftPersistStorage", "DRAFT_PERSIST_INTERVAL_MS"],
-  publication: ["AfterPaintPublication", "browserAfterPaintScheduler"],
+  publication: ["AfterPaintPublication"],
   focus: ["resolveKeyboardFocusScope"],
 });
 const itemIds = resolveModuleIds(bundle.split(/(?=__d\(function\()/).filter((chunk) => /\.defineAttachmentSource=function/.test(chunk)).join(""), { items: ["PluginAttachmentItemSchema", "PluginAttachmentSearchPayloadSchema"] });

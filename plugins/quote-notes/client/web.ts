@@ -4,7 +4,7 @@ import type { AnnotationPreferences } from "./annotation-preferences";
 import { ANNOTATION_ICON, annotationPalette } from "./annotation-visuals";
 import { decodeExternal, encodeExternal, type ExternalOrigin } from "./external-origin";
 import {
-  bindComposer, bindingElement, bindingStatus, currentHostId, discoverDraftHost, discoverInstallationOwner,
+  bindComposer, bindingElement, bindingStatus, COMPOSER_INPUT, composerText, currentHostId, discoverDraftHost, discoverInstallationOwner,
   makeQuote, mutateQuotes, readQuotes, reason, writeQuoteComment,
   type ComposerBinding, type DraftBinding, type DraftHost, type InstallationOwner, type QuoteAttachment, type QuoteRef, type WriteOutcome,
 } from "./host-draft-bridge";
@@ -18,7 +18,6 @@ import type { AnnotationKind } from "../shared/preferences";
 
 const PANE = '[data-testid^="workspace-pane-"]';
 const CHAT = '[data-testid="agent-chat-scroll"]';
-const INPUT = "textarea[data-composer-input]";
 const TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
 const TAB_PREFIX = "workspace-tab-agent_";
 const GAP = 8;
@@ -109,7 +108,7 @@ function sendKeys(button: HTMLElement) {
 }
 
 function bindingFor(pane: HTMLElement, client?: PluginClientContext) {
-  const input = visible(pane, INPUT);
+  const input = visible(pane, COMPOSER_INPUT);
   if (!input) return null;
   // The compact web layout removes the tab strip. Resolve this particular
   // pane's active tab again on write, even when a different pane has focus.
@@ -377,18 +376,18 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
     field.focus({ preventScroll: true });
   }
 
-  const drafts = new Map<string, { input: HTMLTextAreaElement; key: string }>();
+  const drafts = new Map<string, { input: HTMLElement; key: string }>();
   function submit(event: MouseEvent | KeyboardEvent) {
     if (!drafts.size || !client?.composers || !current() || event.defaultPrevented || !(event.target instanceof Element)) return;
     const key = event instanceof window.KeyboardEvent ? event : undefined;
-    if (key && (key.key !== "Enter" || key.shiftKey || key.isComposing || key.keyCode === 229 || !event.target.matches(INPUT))) return;
+    if (key && (key.key !== "Enter" || key.shiftKey || key.isComposing || key.keyCode === 229)) return;
     const root = event.target.closest('[data-testid="message-input-root"]');
     const pane = root?.closest<HTMLElement>(PANE);
     if (!root || !pane) return;
     const binding = bindingFor(pane, client);
     if (!binding || !root.contains(binding.input) || bindingStatus(binding) !== "ready") return;
     const { input, agentId } = binding;
-    if (drafts.get(agentId)?.input !== input) return;
+    if (drafts.get(agentId)?.input !== input || (key && !input.contains(event.target))) return;
     const button = key ? Array.from(root.querySelectorAll<HTMLElement>('[role="button"]')).find(sendKeys)
       : event.target.closest<HTMLElement>('[role="button"]');
     if (!button || button.matches(':disabled,[aria-disabled="true"]')) return;
@@ -397,14 +396,14 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
     if (key && ((keys.includes("mod") && !key.ctrlKey && !key.metaKey) ||
       document.querySelector('[data-testid="composer-autocomplete-popover"]'))) return;
     const [composer] = client.composers({ agentId });
-    const text = composer && mergeQuotes(composer, { prompt: input.value, locale: locale() });
+    const text = composer && mergeQuotes(composer, { prompt: composerText(input), locale: locale() });
     if (!text) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     // Wait for Paseo to render the new attachment list before replaying
     // the same send gesture. Preserve the original queue/steer behavior.
     queueMicrotask(() => {
-      if (!current() || bindingStatus(binding) !== "ready" || input.value !== text || entriesFor(binding).length) return;
+      if (!current() || bindingStatus(binding) !== "ready" || composerText(input) !== text || entriesFor(binding).length) return;
       if (key) input.dispatchEvent(new window.KeyboardEvent("keydown", key));
       else if (root.contains(button) && sendKeys(button)) button.click();
     });
@@ -494,7 +493,7 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
     for (const node of hidden) node.setAttribute("data-paseo-quote-hidden", marker);
   }
 
-  const mounts = PANE + "," + INPUT + "," + TAB;
+  const mounts = PANE + "," + COMPOSER_INPUT + "," + TAB;
   const observer = new MutationObserver(records => {
     if (records.some(record => {
       const el = record.target;
@@ -504,7 +503,7 @@ export function installQuoteComposer({ owner, preferences, client, language, pil
       return [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(mounts) || node.querySelector(mounts)));
     })) schedule();
   });
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-testid", "class", "style", "disabled", "readonly"] });
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected", "data-testid", "class", "style", "disabled", "readonly", "contenteditable", "aria-readonly"] });
 
   const bar = surface("", `<div class="panel bar" role="toolbar" contenteditable="false">
     <button data-action="quote">${ANNOTATION_ICON}<span class="label"></span></button>

@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { readPaneContext } from "../client/host-source-bridge";
 import { decodeExternal, encodeExternal } from "../client/external-origin";
 
-test("Markdown panes read the workspace reference from Paseo 0.22 and older layouts", () => {
+test("File panes read the separate target in Paseo 0.23 and the embedded target in older layouts", () => {
   const workspace = { serverId: "host-a", workspaceId: "workspace-one" };
   const tab = { tabId: "file-tab", target: { kind: "file", path: "README.md" } };
   const expected = { ...workspace, ...tab };
+  assert.deepEqual(readPaneContext({ workspace, tabId: tab.tabId }, tab.target), expected);
   assert.deepEqual(readPaneContext({ workspace: { ...workspace, key: "host-a:workspace-one" }, host: "main", ...tab }), expected);
   assert.deepEqual(readPaneContext(expected), expected);
   assert.throws(() => readPaneContext(tab), /工作区/);

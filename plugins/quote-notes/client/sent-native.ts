@@ -25,8 +25,13 @@ export function inspectSentNative(message: unknown, attachment: unknown): SentNa
   const messageModule = z.object({ UserMessage: reference, AssistantMessage: z.unknown(),
     MessageOuterSpacingProvider: callable, STREAM_METADATA_FONT_SIZE: z.number() }).parse(message);
   const user = memo.parse(messageModule.UserMessage);
-  verify(user.type, ["serverId", "agentId", "messageId", "message", "images", "attachments", "isPending", "user-message", "user-message-trailing-row"]);
-  const compact = z.object({ AttachmentChip: callable, CHIP_HEIGHT: z.number() }).safeParse(attachment);
+  // In 0.23 UserMessage forwards the message props to an inner bubble and
+  // measures the attachment row separately. readRow validates the mounted props.
+  const measured = Function.prototype.toString.call(user.type).includes("attachmentRulerRef");
+  verify(user.type, ["images", "attachments", "isPending", ...(measured
+    ? ["attachmentRoom", "isFirstInGroup", "isLastInGroup"]
+    : ["serverId", "agentId", "messageId", "message", "user-message", "user-message-trailing-row"])]);
+  const compact = z.object({ AttachmentChip: callable }).safeParse(attachment);
   if (compact.success) {
     verify(compact.data.AttachmentChip, ["entry", "hidden", "onOpen", "onRemove", "openLabel", "accessibilityLabel"]);
     return { user: messageModule.UserMessage, chip: compact.data.AttachmentChip };

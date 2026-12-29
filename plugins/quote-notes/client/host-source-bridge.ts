@@ -29,10 +29,10 @@ function store(value: unknown) { return functions(value, ["getState", "subscribe
 function visible(root: HTMLElement): boolean { return root.isConnected && root.getClientRects().length > 0 && !root.closest('[aria-hidden="true"]'); }
 function sameTarget(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
 
-export function readPaneContext(value: unknown) {
-  // Paseo 0.22 nests the workspace reference. Older panes expose both IDs directly.
+export function readPaneContext(value: unknown, target = field(value, "target")) {
+  // 0.22 nested the workspace reference. 0.23 moved target out of value.
   const workspace = workspaceRefSchema.safeParse(field(value, "workspace") ?? value);
-  const tab = tabSchema.safeParse(value);
+  const tab = tabSchema.safeParse({ tabId: field(value, "tabId"), target });
   if (!workspace.success || !tab.success) throw new Error("无法确认文件所属的工作区或标签页，请重新打开文件后再试。");
   return { ...workspace.data, ...tab.data };
 }
@@ -130,7 +130,8 @@ function createSourceHost(requireModule: (id: number) => unknown, source: string
   const contextFor = (root: HTMLElement) => {
     const providers = currentAncestors(root).filter((fiber) => fiber.type === PaneProvider);
     if (providers.length !== 1) throw new Error("原文所属标签不明确。");
-    const context = readPaneContext(field(providers[0].memoizedProps, "value")), workspace = scope(context);
+    const props = providers[0].memoizedProps;
+    const context = readPaneContext(field(props, "value"), field(props, "target")), workspace = scope(context);
     const tab = tabs(workspace).tabs.find((candidate) => candidate.tabId === context.tabId);
     if (!tab || !sameTarget(tab.target, context.target)) throw new Error("原文标签已切换。");
     return { context, workspace };
@@ -279,6 +280,14 @@ export async function discoverSourceHost({ owner, signal }: { owner: Installatio
     if (!source.includes("useWorkspaceLayoutStore")) {
       if (source.includes("EditorView")) editorSource = source;
       continue;
+    }
+    // In 0.23 Metro loads the file pane on demand and removes its script
+    // tag. Resolve CodeMirror from that same bundle, without executing it.
+    const pane = source.match(/"(\/_expo\/static\/js\/web\/pane-[\w-]+\.js)"/)?.[1];
+    if (pane && !editorSource) {
+      const response = await fetch(pane, { signal }).catch(() => null);
+      if (signal.aborted) throw new Error("引用插件已关闭。");
+      if (response?.ok) editorSource = await response.text();
     }
     return createSourceHost((id) => runtime.__r(id), editorSource + source, owner);
   }

@@ -23,7 +23,7 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.22.0",
+    "@getpaseo/plugin": "0.23.0",
     "@types/node": "^26.6.5",
     "@types/react": "~19.2.0",
     "react": "19.1.0",

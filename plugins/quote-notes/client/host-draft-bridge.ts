@@ -50,7 +50,7 @@ export interface ComposerBinding {
   readonly agentId: string;
   readonly pane: HTMLElement;
   readonly anchor: HTMLElement;
-  readonly input: HTMLTextAreaElement;
+  readonly input: HTMLElement;
   readonly wrapper: HTMLElement;
 }
 export interface StoreBinding {
@@ -112,9 +112,20 @@ export function currentHostId(url: string): string | null {
 }
 
 const PANE = '[data-testid^="workspace-pane-"]';
-const INPUT = "textarea[data-composer-input]";
+export const COMPOSER_INPUT = 'textarea[data-composer-input], [data-testid="message-input-root"] [data-prompt-editor]';
 const TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
 const TAB_PREFIX = "workspace-tab-agent_";
+export function composerText(input: HTMLElement): string {
+  if (input instanceof HTMLTextAreaElement) return input.value;
+  // Paseo 0.23 renders one paragraph per line. Inline pills display a short
+  // label, but the prompt must keep the full file path, skill or command.
+  const copy = input.cloneNode(true) as HTMLElement;
+  for (const token of copy.querySelectorAll<HTMLElement>("[data-token-source]")) {
+    token.replaceWith(token.dataset.tokenSource!);
+  }
+  return Array.from(copy.children, paragraph => paragraph.textContent).join("\n");
+}
+
 function visible(element: Element): boolean { return element.getClientRects().length > 0; }
 function nearestUnique(from: HTMLElement, selector: string): Element | null {
   for (let node = from.parentElement; node; node = node.parentElement) {
@@ -125,7 +136,7 @@ function nearestUnique(from: HTMLElement, selector: string): Element | null {
   return null;
 }
 export function bindComposer(input: unknown, anchor: unknown, agentId: string, compactAgent?: ComposerBinding["compactAgent"]): ComposerBinding | null {
-  if (!(input instanceof HTMLTextAreaElement) || !(anchor instanceof HTMLElement)) return null;
+  if (!(input instanceof HTMLElement) || !input.matches(COMPOSER_INPUT) || !(anchor instanceof HTMLElement)) return null;
   const pane = input.closest(PANE);
   const root = input.closest('[data-testid="message-input-root"]');
   const wrapper = root && Array.from(root.children).find((child) => child.contains(input));
@@ -145,10 +156,11 @@ export function bindingStatus(binding: DraftBinding): "ready" | "locked" | "scop
   if (!input.isConnected || !anchor.isConnected || !pane.isConnected || !wrapper.contains(input)
     || !visible(input) || input.closest(PANE) !== pane || anchor.closest(PANE) !== pane
     || currentHostId(window.location.href) !== hostId || window.location.pathname !== binding.workspacePath || !(transcript instanceof HTMLElement)
-    || nearestUnique(transcript, INPUT) !== input) return "scope-changed";
+    || nearestUnique(transcript, COMPOSER_INPUT) !== input) return "scope-changed";
   const selected = nearestUnique(transcript, TAB)?.getAttribute("data-testid")?.slice(TAB_PREFIX.length);
   if ((selected ?? binding.compactAgent?.()) !== agentId) return "scope-changed";
-  if (input.disabled || input.readOnly || wrapper.closest('[aria-busy="true"]')
+  if (input.matches(':disabled, [readonly], [aria-readonly="true"], [aria-disabled="true"], [contenteditable="false"]')
+    || wrapper.closest('[aria-busy="true"]')
     || window.getComputedStyle(wrapper).pointerEvents === "none") return "locked";
   return "ready";
 }
@@ -172,7 +184,7 @@ export async function mutateQuotes(options: {
     await host.hydrate(key);
     if (!valid()) return { kind: "not-written", reason: "输入框已锁定或会话已切换。" };
     const previous = host.read(key);
-    const current = previous ?? { text: isStoreBinding(binding) ? "" : binding.input.value, attachments: [] };
+    const current = previous ?? { text: isStoreBinding(binding) ? "" : composerText(binding.input), attachments: [] };
     if (change.kind === "add") host.validateAttachment(change.attachment);
     matches = (value: unknown) => {
       const parsed = quoteAttachmentSchema.safeParse(value);
@@ -357,8 +369,10 @@ export async function discoverInstallationOwner(input: { client: { readonly pase
   if (signal.aborted) throw new Error("引用回复插件已关闭。");
   const requireModule = callable.parse(Reflect.get(globalThis, "__r"));
   for await (const source of hostScripts(signal)) {
+    // 0.23's shared script references the registry before the main script defines it.
     if (!source.includes("pluginRegistry")) continue;
-    const ids = resolveModuleIds(source, { registry: ["pluginRegistry", "useInstalledPlugins"] });
+    const ids = resolveModuleIds(source, { registry: ["pluginRegistry", "useInstalledPlugins"] }, ["registry"]);
+    if (ids.registry === undefined) continue;
     const registry = z.object({ pluginRegistry: z.preprocess((value) => properties(value, ["getSnapshot", "subscribe"]), z.object({ getSnapshot: callable, subscribe: callable })) }).parse(requireModule(ids.registry)).pluginRegistry;
     return new Promise<InstallationOwner>((resolve, reject) => {
       let unsubscribe = () => {};

@@ -124,6 +124,41 @@ test("保留引用按钮和输入框，按发送快捷键时才合并，普通�
   } finally { await f.dispose(); }
 });
 
+test("Paseo 0.23 富文本输入框点击发送时保留空行、文件路径和普通附件", async () => {
+  const client = {
+    composers: () => [{
+      prompt: f.draft().text, attachments: f.notes(),
+      setPrompt(text: string) {
+        input.replaceChildren(...text.split("\n").map(line => {
+          const p = f.doc.createElement("p"); p.textContent = line; return p;
+        }));
+        f.host.save(f.key, { ...f.draft(), text });
+      },
+      removeAttachment({ itemId }: { itemId: string }) {
+        assert.equal(itemId, f.notes()[0].item.id);
+        f.host.save(f.key, { ...f.draft(), attachments: [f.other] });
+      },
+    }],
+  };
+  const f = await fixture({ client });
+  const input = f.doc.createElement("div");
+  try {
+    input.setAttribute("data-prompt-editor", "");
+    input.setAttribute("contenteditable", "true");
+    input.innerHTML = `<p>请看 <span data-token-source='@"src/lib/file.ts"' contenteditable="false">file.ts</span></p><p><br></p><p>补充说明</p>`;
+    const button = f.doc.createElement("button");
+    button.setAttribute("role", "button");
+    Object.assign(button, { __reactFiber$test: { memoizedProps: { onDefaultSendAction() {}, sendKeys: [["Enter"]] } } });
+    f.input.replaceWith(input, button);
+    await f.reply("选文", "我的回复");
+    const sent: unknown[] = [];
+    button.addEventListener("click", () => sent.push(f.draft()));
+    button.click();
+    await settle();
+    assert.deepEqual(sent, [{ text: '请看 @"src/lib/file.ts"\n\n补充说明\n\n> 选文\n\n我的回复', attachments: [f.other] }]);
+  } finally { await f.dispose(); }
+});
+
 test("手机连续加入引用按段追加，保留多行原文和回复，段落之间只留一个空行", () => {
   const draft = {
     prompt: "", attachments: [],
