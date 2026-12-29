@@ -1,6 +1,10 @@
 {
-  "name": "@wooly99/paseo-quote-notes",
+  "name": "@xmmx/paseo-quote-notes",
   "version": "0.3.1",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "description": "Reply to individual quotes in Paseo drafts and open a reusable side chat on desktop and mobile.",
   "keywords": [
     "chat",
@@ -27,7 +31,7 @@
     "OVERVIEW.*.md",
     "index.client.tsx",
     "client/",
-    "assets/",
+    "assets/*.png",
     "index.server.ts",
     "shared/"
   ],

@@ -44,10 +44,24 @@
 
 桌面端支持 Paseo 0.11.4 及以上版本。发送时合并引用已在 0.22.2 和 0.23.0 验证，支持新版富文本输入框中的文件路径和命令。无法识别发送控件或缺少草稿接口的版本会沿用附件方式。侧聊需要[工作区布局接口](https://paseo.sh/docs/reference/plugins#workspace-layout)。手机端的追加流程已在浏览器测试环境验证，尚未在 Android 或 iOS 真机验证。
 
-在 Paseo 主机上选择 Git 安装或下方的本地安装。安装和测试都无需向模型发送消息。
+在 Paseo 主机上任选一种安装方式。安装和测试都无需向模型发送消息。
 
 - 如果装过旧版 `quote`，请先停用。
 - 如果已装 `quote-notes`，切换来源或目录前请**先备份设置**。默认设置文件是 `~/.paseo/plugin-settings/quote-notes/annotation-kinds.json`，未保存过设置时可能不存在。执行 `paseo plugin remove quote-notes` 解除旧绑定后再安装。移除会清除设置并删除受管安装目录，请先保存其中的改动。恢复设置文件后，执行 `paseo plugin reload quote-notes`。
+
+### 从插件市场安装
+
+```sh
+paseo plugin install wooly99/quote-notes
+```
+
+市场提供审核通过的版本。直接从 npm 或 Git 安装时，更新会跟随所选来源。
+
+### 从 npm 安装
+
+```sh
+paseo plugin install npm:@xmmx/paseo-quote-notes
+```
 
 ### 从 Git 安装
 

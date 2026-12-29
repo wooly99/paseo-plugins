@@ -44,10 +44,24 @@ The plugin reads the clipboard only when you tap **Paste as quote**. The native 
 
 Desktop support starts at Paseo 0.11.4. Merging quotes at send time was tested on 0.22.2 and 0.23.0. The rich-text composer preserves file paths and commands. Versions without compatible send controls or composer APIs keep using attachments. Side chats need the [workspace layout API](https://paseo.sh/docs/reference/plugins#workspace-layout). The phone draft flow has been tested in a browser harness. Physical Android and iOS devices remain untested.
 
-Choose either Git or a local checkout on your Paseo host. Installation and tests require no messages to a model.
+Choose one installation method on your Paseo host. Installation and tests require no messages to a model.
 
 - Disable the older `quote` plugin if installed.
 - If `quote-notes` is already installed, **back up its settings** before changing source or directory. By default the file is `~/.paseo/plugin-settings/quote-notes/annotation-kinds.json`. It may be absent if you never saved settings. Run `paseo plugin remove quote-notes` to remove the old binding before reinstalling. Removal deletes the settings and any managed installation directory, so save edits there first. After restoring the settings file, run `paseo plugin reload quote-notes`.
+
+### Install from the plugin registry
+
+```sh
+paseo plugin install wooly99/quote-notes
+```
+
+The registry supplies the reviewed version. Direct npm and Git installations follow their respective sources for updates.
+
+### Install from npm
+
+```sh
+paseo plugin install npm:@xmmx/paseo-quote-notes
+```
 
 ### Install from Git
 

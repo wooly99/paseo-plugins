@@ -39,6 +39,21 @@ paseo plugin install ./plugins/workspace-preview
 
 改动后先执行 `npm run typecheck`，再按需运行 `paseo plugin reload quote-notes` 或 `paseo plugin reload workspace-preview`。通过 `paseo plugin ls` 可查看实际加载路径。
 
+## 发布「引用回复」到 npm
+
+在仓库根目录操作。首次发布使用包内的版本号，后续补丁发布先执行 `npm version patch -w plugins/quote-notes`，并将版本变化和根锁文件一起提交。使用有权发布该包的账号登录 npm 官方源。
+
+```sh
+npm login --registry=https://registry.npmjs.org/
+npm run typecheck -w plugins/quote-notes
+npm test -w plugins/quote-notes
+npm publish -w plugins/quote-notes --dry-run
+```
+
+核对文件列表、包名和版本后，执行 `npm publish -w plugins/quote-notes`。该命令只公开发布「引用回复」。
+
+首次发布后，向 [Paseo 插件市场](https://github.com/getpaseo/plugins/issues/new?template=submit-plugin.yml) 申请将现有条目 `wooly99/quote-notes` 的来源改为 npm，并注明包名和版本。迁移通过后，[官方定时任务](https://github.com/getpaseo/plugins/blob/main/.github/workflows/bump.yml) 会检查 npm 的 `latest`，为新版创建审核 PR。
+
 ## 来源与许可
 
 「引用回复」基于 [Codex Style Annotations](https://github.com/xzthemeofsss/paseo-plugins) 和 [paseo-quote](https://github.com/keefeere/paseo-quote)，保留了原始 [MIT 许可](LICENSE)和版权声明。
