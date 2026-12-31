@@ -22,7 +22,7 @@ export function quoteCount(count: number, locale: string) {
   return locale.startsWith("zh") ? `${count} 条引用` : `${count} ${count === 1 ? "quote" : "quotes"}`;
 }
 
-export function quotedPrompt(prompt: string, items: readonly PluginAttachmentItem[], locale = "zh"): string {
+export function formatQuotes(items: readonly PluginAttachmentItem[], locale = "zh"): string {
   const blocks = items.map(item => {
     const file = decodeExternal(item);
     if (!file) return item.text;
@@ -33,21 +33,27 @@ export function quotedPrompt(prompt: string, items: readonly PluginAttachmentIte
     const source = label + origin.file.requestedPath + range;
     return [source + "\n" + quoteLines(file.text), item.subtitle].filter(Boolean).join("\n\n");
   });
-  return [prompt.trim(), ...blocks].filter(Boolean).join("\n\n");
+  return blocks.filter(Boolean).join("\n\n");
 }
 
-// Desktop merges at send time. Mobile appends each reply on save, after any
-// quote attachments left in the draft by an earlier version.
+// Desktop merges at send time. Mobile writes editable text on save, so only
+// reuse the previous quote prefix while it still matches the live draft.
 export function mergeQuotes(
   composer: Pick<PluginComposer, "prompt" | "attachments" | "setPrompt" | "removeAttachment">,
-  { prompt = composer.prompt, locale, reply }: { prompt?: string; locale?: string; reply?: Annotation },
+  { prompt = composer.prompt, locale, mobile }: {
+    prompt?: string; locale?: string; mobile?: { reply: Annotation; prefix: { current: string } };
+  },
 ) {
   const items = composer.attachments.flatMap(({ sourceId, item }) =>
     sourceId === QUOTE_SOURCE && item.resourceType === "quote" ? [item] : []);
-  if (!items.length && !reply) return;
-  const body = items.length ? quotedPrompt(prompt, items, locale) : prompt.trimEnd();
-  const text = reply ? [body, encodeAnnotation(reply).text].filter(Boolean).join("\n\n") : body;
+  if (!items.length && !mobile) return;
+  const previous = mobile && prompt.startsWith(mobile.prefix.current) ? mobile.prefix.current : "";
+  const quotes = [previous, formatQuotes(items, locale), mobile && encodeAnnotation(mobile.reply).text]
+    .filter(Boolean).join("\n\n");
+  const body = prompt.slice(previous.length).replace(/^\n+/, "").trimEnd();
+  const text = [quotes, body].filter(Boolean).join("\n\n");
   composer.setPrompt(text);
+  if (mobile) mobile.prefix.current = quotes;
   for (const item of items) composer.removeAttachment({ sourceId: QUOTE_SOURCE, itemId: item.id });
   return text;
 }

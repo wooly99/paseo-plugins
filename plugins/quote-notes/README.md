@@ -11,7 +11,7 @@ Quote several passages, write a reply to each, then send them all in one message
 1. Select text in a conversation and click **Quote**. In a text editor or Markdown preview, the button names the receiving chat. It prefers the last focused chat in this workspace. Use the arrow to switch chats.
 2. Check the passage, write your reply, then press Enter or click **Add to draft**. Shift+Enter inserts a newline. Ctrl+Enter and ⌘+Enter still save the reply. Cancel, Escape or clicking outside discards the current edit.
 3. From the first quote onward, a single count appears above the composer. Click it to review, edit or remove individual entries. Quote borders and action buttons follow Paseo’s accent color.
-4. Use Paseo’s send shortcut or button. At send time the plugin combines your message, quotes and replies into one text message. You can leave the main input empty. Other attachments go through as usual.
+4. Use Paseo’s send shortcut or button. Quotes appear in the order you added them, each followed by its reply. Any text from the main composer comes last. You can leave it empty. Other attachments go through as usual.
 
 You can quote several sections of the same file. Click the filename to open it. For text editor selections, the plugin asks Paseo to scroll to the original line range. Edits can shift the lines. Markdown preview selections open the file without a line number. The draft keeps the selected text and leaves the source view free of persistent markers.
 
@@ -35,7 +35,7 @@ Connect to the same host. In Settings → Plugins, allow **Quote Reply** to run 
 
 1. Select and copy a passage from chat. Tap **Paste as quote** above the composer.
 2. Write a reply in the [bottom sheet](assets/mobile.png) and tap **Add to draft**. If clipboard access is unavailable, paste the passage manually.
-3. The passage and reply appear at the end of the message. Each new pair starts a separate paragraph with one blank line between pairs. Edit the text in the composer or repeat the steps to quote another passage.
+3. The passage and reply appear above any extra notes in the composer. Add more passages the same way. A blank line separates each pair. You can edit the text before sending.
 4. Tap Paseo’s regular send button. You can include images and files in the same message. Both devices show the quoted text in chat history.
 
 The plugin reads the clipboard only when you tap **Paste as quote**. The native phone apps in Paseo 0.23.0 do not expose chat selections or the system selection menu to plugins, so copy the passage first. File selection is available on desktop.

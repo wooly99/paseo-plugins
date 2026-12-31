@@ -5,7 +5,7 @@ import { createSideChats } from "../client/actions";
 import type { DraftMenu } from "../client/draft-pills";
 import { decodeExternal } from "../client/external-origin";
 import { decodeAnnotation, formatQuote, QUOTE_SOURCE } from "../shared/quote";
-import { mergeQuotes, quotedPrompt } from "../client/reply";
+import { formatQuotes, mergeQuotes } from "../client/reply";
 import { installQuoteComposer } from "../client/web";
 import { readQuotes, type DraftHost, type StoreBinding } from "../client/host-draft-bridge";
 import type { ExternalSelection } from "../client/host-source-bridge";
@@ -89,7 +89,7 @@ test("统一回复框只在确认后加入草稿，输入法、取消和点到�
   } finally { await f.dispose(); }
 });
 
-test("保留引用按钮和输入框，按发送快捷键时才合并，普通附件照常发送", async () => {
+test("按发送快捷键时按添加顺序合并引用，补充说明放在最后，普通附件照常发送", async () => {
   const client = {
     composers: () => [{
       prompt: f.draft().text, attachments: f.notes(),
@@ -109,18 +109,19 @@ test("保留引用按钮和输入框，按发送快捷键时才合并，普通�
     Object.assign(button, { __reactFiber$test: { memoizedProps: { onDefaultSendAction() {}, sendKeys: [["mod", "Enter"]] } } });
     f.binding.wrapper.append(button);
     await f.reply("第一行\n第二行", "请修改");
+    await f.reply("另一段", "保留这段");
     f.input.value = "最新正文";
     const enter = (ctrlKey: boolean) => f.input.dispatchEvent(new f.win.KeyboardEvent("keydown", {
       key: "Enter", ctrlKey, bubbles: true, cancelable: true,
     }));
     assert.equal(enter(false), true);
     assert.equal(f.input.value, "最新正文");
-    assert.equal(f.tray().items.length, 1);
+    assert.equal(f.tray().items.length, 2);
     const sent: unknown[] = [];
     f.input.addEventListener("keydown", () => sent.push(f.draft()));
     enter(true);
     await settle();
-    assert.deepEqual(sent, [{ text: "最新正文\n\n> 第一行\n> 第二行\n\n请修改", attachments: [f.other] }]);
+    assert.deepEqual(sent, [{ text: "> 第一行\n> 第二行\n\n请修改\n\n> 另一段\n\n保留这段\n\n最新正文", attachments: [f.other] }]);
   } finally { await f.dispose(); }
 });
 
@@ -155,25 +156,29 @@ test("Paseo 0.23 富文本输入框点击发送时保留空行、文件路径和
     button.addEventListener("click", () => sent.push(f.draft()));
     button.click();
     await settle();
-    assert.deepEqual(sent, [{ text: '请看 @"src/lib/file.ts"\n\n补充说明\n\n> 选文\n\n我的回复', attachments: [f.other] }]);
+    assert.deepEqual(sent, [{ text: '> 选文\n\n我的回复\n\n请看 @"src/lib/file.ts"\n\n补充说明', attachments: [f.other] }]);
   } finally { await f.dispose(); }
 });
 
-test("手机连续加入引用按段追加，保留多行原文和回复，段落之间只留一个空行", () => {
+test("手机连续加入引用时保留多行原文和回复，临时补充始终在最后", () => {
+  const prefix = { current: "" };
   const draft = {
     prompt: "", attachments: [],
     setPrompt(text: string) { this.prompt = text; },
     removeAttachment() { assert.fail("没有引用附件需要移除"); },
   };
   const add = (text: string, comment: string) =>
-    mergeQuotes(draft, { reply: { quote: formatQuote({ text, code: null }), comment } });
+    mergeQuotes(draft, { mobile: { prefix, reply: { quote: formatQuote({ text, code: null }), comment } } });
   add("第一段\r\n第二行", "回复一\n补充说明");
   const first = "> 第一段\n> 第二行\n\n回复一\n补充说明";
   assert.equal(draft.prompt, first);
   draft.prompt += "\n\n临时补充\n\n\n";
   add("第二段", "回复二");
   add("第三段", "回复三");
-  assert.equal(draft.prompt, first + "\n\n临时补充\n\n> 第二段\n\n回复二\n\n> 第三段\n\n回复三");
+  assert.equal(draft.prompt, first + "\n\n> 第二段\n\n回复二\n\n> 第三段\n\n回复三\n\n临时补充");
+  draft.prompt = "新草稿";
+  add("第四段", "回复四");
+  assert.equal(draft.prompt, "> 第四段\n\n回复四\n\n新草稿");
 });
 
 test("手机加入新引用时把旧版引用写入正文，保留其他附件", () => {
@@ -185,8 +190,8 @@ test("手机加入新引用时把旧版引用写入正文，保留其他附件",
     setPrompt(text: string) { this.prompt = text; },
     removeAttachment({ itemId }: { itemId: string }) { removed.push(itemId); },
   };
-  mergeQuotes(draft, { reply: { quote: "> 新段", comment: "新回复" } });
-  assert.equal(draft.prompt, "原有正文\n\n> 旧段\n\n旧回复\n\n> 新段\n\n新回复");
+  mergeQuotes(draft, { mobile: { prefix: { current: "" }, reply: { quote: "> 新段", comment: "新回复" } } });
+  assert.equal(draft.prompt, "> 旧段\n\n旧回复\n\n> 新段\n\n新回复\n\n原有正文");
   assert.deepEqual(removed, ["old"]);
 });
 
@@ -199,7 +204,7 @@ test("文件引用在发送时保留文件名、行号和缩进", async () => {
         workspace: { workspaceId: "ws", serverId: fixtureOwner.hostId }, file: { requestedPath: "README.md" },
         kind: "file", lineStart: 40, lineEnd: 40 } }, validForAdd: () => true } });
     f.clickQuote(); f.type("测试能不能加上行数"); f.press("Enter"); await settle();
-    assert.equal(quotedPrompt("", f.tray().items), "引用来源：README.md:40\n>   reload\n\n测试能不能加上行数");
+    assert.equal(formatQuotes(f.tray().items), "引用来源：README.md:40\n>   reload\n\n测试能不能加上行数");
     assert.equal(f.draft().text, "保留正文");
   } finally { await f.dispose(); }
 });
@@ -282,7 +287,7 @@ test("文件选区保存多个区块，点击文件名将行范围交给 Paseo",
     }
     assert.equal(f.notes().length, 2);
     assert.match(f.notes()[1].item.text, /  const value = 1;\n\n修改第 22 行/);
-    assert.match(quotedPrompt("", f.tray().items), /src\/example.ts:22-23\n>   const value/);
+    assert.match(formatQuotes(f.tray().items), /src\/example.ts:22-23\n>   const value/);
     const source = decodeExternal(f.tray().items[1]);
     assert.ok(source);
     f.tray().openFile!(source.origin);

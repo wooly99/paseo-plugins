@@ -6,9 +6,9 @@ Reply to several passages in one Paseo message. Each quote stays with its own re
 
 On desktop, select text in chat, a text file or a Markdown preview. Click **Quote**, write a reply and choose **Add to draft**. For files, the button names the receiving chat. Click a filename to reopen the source. Editor quotes include the original line range, which can shift after edits.
 
-Desktop keeps quotes above the composer. Click the count to review, edit or remove replies.
+Desktop keeps quotes above the composer. Click the count to review, edit or remove replies. When you send, each quote and reply appears in the order you added it, followed by any text from the main composer.
 
-On a phone, copy a chat passage, tap **Paste as quote**, write a reply in the sheet and tap **Add to draft**. The passage and reply appear at the end of the composer, with a blank line between pairs. Edit the text there before sending.
+On a phone, copy a chat passage, tap **Paste as quote**, write a reply in the sheet and tap **Add to draft**. The passage and reply appear above any extra notes in the composer, with a blank line between pairs. Edit the text there before sending.
 
 Use Paseo’s regular send button on either device, or the send shortcut on desktop. The quoted text appears in both devices’ chat history. Images and files can go in the same message.
 

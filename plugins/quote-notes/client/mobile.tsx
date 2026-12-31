@@ -20,7 +20,9 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     }
   }
 
-  function ReplySheet({ agentId, close, theme, original }: PluginPopoverProps & { agentId: string; original: string }) {
+  function ReplySheet({ agentId, close, theme, original, prefix }: PluginPopoverProps & {
+    agentId: string; original: string; prefix: { current: string };
+  }) {
     const { t, locale } = useTranslation(messages);
     const firstInput = useRef<NativeInput>(null);
     useEffect(() => {
@@ -49,7 +51,7 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
         await checkChat(t);
         const [composer] = client.composers({ agentId });
         if (!composer) throw new Error(t("changed"));
-        mergeQuotes(composer, { locale, reply: { quote, comment } });
+        mergeQuotes(composer, { locale, mobile: { prefix, reply: { quote, comment } } });
       });
       if (added) { Keyboard.dismiss(); close(); }
     };
@@ -86,12 +88,13 @@ export function installMobile(client: PluginClientContext, preferences: Annotati
     id: "quote-notes", title: messages.message("heading"),
     Component({ agentId, openPopover }) {
       const { t } = useTranslation(messages);
+      const prefix = useRef("");
       const paste = async () => {
         await checkChat(t);
         // Read once on an explicit paste. If unavailable, let the user paste into the sheet.
         let original = "";
         try { original = (await Clipboard.getString()).trim(); } catch {}
-        openPopover(props => <ReplySheet {...props} agentId={agentId} original={original} />);
+        openPopover(props => <ReplySheet {...props} agentId={agentId} original={original} prefix={prefix} />);
       };
       return <ComposerPill icon="ClipboardPaste" label={t("paste")} onPress={paste} />;
     },
